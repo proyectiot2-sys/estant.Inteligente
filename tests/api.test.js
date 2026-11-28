@@ -11,6 +11,8 @@ async function startServer(dbPath) {
       ...process.env,
       PORT: '0',
       DATABASE_URL: `file:${dbPath}`,
+      TURSO_DATABASE_URL: '',
+      TURSO_AUTH_TOKEN: '',
       NODE_ENV: 'test',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -51,7 +53,7 @@ async function req(baseUrl, pathName, { method = 'GET', body, cookie } = {}) {
   return { status: res.status, data, setCookie: res.headers.get('set-cookie') };
 }
 
-test('Stockia API: salud, Mini-CMS editable en vivo, inventario y alertas', async t => {
+test('QA Stockia: salud, auth, Mini-CMS, inventario, sensores, calibración, alertas y roles', async t => {
   const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'stockia-test-'));
   const dbPath = path.join(tmpDir, 'test.db');
   const { proc, baseUrl } = await startServer(dbPath);
@@ -72,6 +74,10 @@ test('Stockia API: salud, Mini-CMS editable en vivo, inventario y alertas', asyn
   assert.equal(pubBefore.status, 200);
   assert.equal(pubBefore.data.settings.companyName, 'Stockia');
 
+  // Unauthenticated access to protected routes must return 401
+  const unauth = await req(baseUrl, '/api/dashboard');
+  assert.equal(unauth.status, 401);
+
   // 2. Login as Demo Admin
   const login = await req(baseUrl, '/api/auth/login', {
     method: 'POST',
@@ -81,17 +87,27 @@ test('Stockia API: salud, Mini-CMS editable en vivo, inventario y alertas', asyn
   assert.equal(login.data.user.role, 'admin');
   const adminCookie = login.setCookie.split(';')[0];
 
-  // 3. Edit Mini-CMS live and verify /api/public reflects it
+  // 3. Edit Mini-CMS live + validation checks
+  const badColor = await req(baseUrl, '/api/settings', {
+    method: 'PUT',
+    cookie: adminCookie,
+    body: { primaryColor: 'red' },
+  });
+  assert.equal(badColor.status, 400);
+
   const cmsUpdate = await req(baseUrl, '/api/settings', {
     method: 'PUT',
     cookie: adminCookie,
     body: {
       companyName: 'Aylen Market',
       headline: 'Control total de tu tienda',
+      subtitle: 'Inventario web inteligente.',
       mission: 'Nuestra misión actualizada en vivo.',
       vision: 'Nuestra visión actualizada en vivo.',
       primaryColor: '#1d4ed8',
       contactEmail: 'contacto@aylen.pe',
+      contactPhone: '+51 999 888 777',
+      address: 'Av. Principal 123, Lima',
     },
   });
   assert.equal(cmsUpdate.status, 200);
@@ -102,8 +118,9 @@ test('Stockia API: salud, Mini-CMS editable en vivo, inventario y alertas', asyn
   assert.equal(pubAfter.data.settings.companyName, 'Aylen Market');
   assert.equal(pubAfter.data.settings.primaryColor, '#1d4ed8');
   assert.equal(pubAfter.data.settings.mission, 'Nuestra misión actualizada en vivo.');
+  assert.equal(pubAfter.data.settings.contactPhone, '+51 999 888 777');
 
-  // 4. Create Product + Shelf + Simulated Reading -> Alert
+  // 4. Products & Shelves CRUD + Tare + Calibrate + Readings + Alerts
   const prod = await req(baseUrl, '/api/products', {
     method: 'POST',
     cookie: adminCookie,
@@ -125,6 +142,14 @@ test('Stockia API: salud, Mini-CMS editable en vivo, inventario y alertas', asyn
   });
   assert.equal(shelf.status, 201);
 
+  // Deleting assigned product must return 409
+  const delAssigned = await req(baseUrl, `/api/products/${prod.data.product.id}`, {
+    method: 'DELETE',
+    cookie: adminCookie,
+  });
+  assert.equal(delAssigned.status, 409);
+
+  // Reading -> low_stock alert
   const reading = await req(baseUrl, `/api/shelves/${shelf.data.shelf.id}/reading`, {
     method: 'POST',
     cookie: adminCookie,
@@ -134,11 +159,47 @@ test('Stockia API: salud, Mini-CMS editable en vivo, inventario y alertas', asyn
   assert.equal(reading.data.shelf.quantity, 2);
   assert.equal(reading.data.shelf.status, 'low');
 
+  // Reading -> unknown_weight anomaly preserves previous quantity
+  const anomaly = await req(baseUrl, `/api/shelves/${shelf.data.shelf.id}/reading`, {
+    method: 'POST',
+    cookie: adminCookie,
+    body: { weight: 610, motion: false, scenario: 'unknown' },
+  });
+  assert.equal(anomaly.status, 200);
+  assert.equal(anomaly.data.shelf.status, 'anomaly');
+  assert.equal(anomaly.data.shelf.quantity, 2);
+
+  // Calibrate & Tare
+  const calibrate = await req(baseUrl, `/api/shelves/${shelf.data.shelf.id}/calibrate`, {
+    method: 'POST',
+    cookie: adminCookie,
+    body: { knownWeight: 500, rawWeight: 500 },
+  });
+  assert.equal(calibrate.status, 200);
+
   const alerts = await req(baseUrl, '/api/alerts', { cookie: adminCookie });
   assert.equal(alerts.status, 200);
-  assert.ok(alerts.data.alerts.some(a => a.shelfName === 'Repisa C1' && a.type === 'low_stock'));
+  const lowAlert = alerts.data.alerts.find(a => a.shelfName === 'Repisa C1' && a.type === 'low_stock');
+  assert.ok(lowAlert);
+  assert.ok(alerts.data.alerts.some(a => a.shelfName === 'Repisa C1' && a.type === 'unknown_weight'));
 
-  // 5. Viewer cannot modify Mini-CMS settings
+  const markRead = await req(baseUrl, `/api/alerts/${lowAlert.id}/read`, {
+    method: 'PUT',
+    cookie: adminCookie,
+  });
+  assert.equal(markRead.status, 200);
+
+  // Dashboard & Movements
+  const dash = await req(baseUrl, '/api/dashboard', { cookie: adminCookie });
+  assert.equal(dash.status, 200);
+  assert.ok(dash.data.stats.totalShelves >= 1);
+  assert.ok(Array.isArray(dash.data.trend));
+
+  const movs = await req(baseUrl, '/api/movements', { cookie: adminCookie });
+  assert.equal(movs.status, 200);
+  assert.ok(movs.data.movements.some(m => m.shelfName === 'Repisa C1'));
+
+  // 5. Role-based permissions: viewer cannot modify Mini-CMS or create products
   const viewerLogin = await req(baseUrl, '/api/auth/login', {
     method: 'POST',
     body: { email: 'viewer@stockia.local', password: 'DemoViewer2026!' },
@@ -146,10 +207,17 @@ test('Stockia API: salud, Mini-CMS editable en vivo, inventario y alertas', asyn
   assert.equal(viewerLogin.status, 200);
   const viewerCookie = viewerLogin.setCookie.split(';')[0];
 
-  const forbidden = await req(baseUrl, '/api/settings', {
+  const forbiddenSettings = await req(baseUrl, '/api/settings', {
     method: 'PUT',
     cookie: viewerCookie,
     body: { companyName: 'Intruso' },
   });
-  assert.equal(forbidden.status, 403);
+  assert.equal(forbiddenSettings.status, 403);
+
+  const forbiddenProduct = await req(baseUrl, '/api/products', {
+    method: 'POST',
+    cookie: viewerCookie,
+    body: { name: 'X', sku: 'X-1', category: 'Alimentos', unitWeight: 100 },
+  });
+  assert.equal(forbiddenProduct.status, 403);
 });
