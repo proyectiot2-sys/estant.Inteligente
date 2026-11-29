@@ -41,9 +41,10 @@ async function startServer(dbPath) {
   return { proc, baseUrl };
 }
 
-async function req(baseUrl, pathName, { method = 'GET', body, cookie } = {}) {
+async function req(baseUrl, pathName, { method = 'GET', body, cookie, extraHeaders = {} } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (cookie) headers.Cookie = cookie;
+  Object.assign(headers, extraHeaders);
   const res = await fetch(`${baseUrl}${pathName}`, {
     method,
     headers,
@@ -73,6 +74,18 @@ test('QA Stockia: salud, auth, Mini-CMS, inventario, sensores, calibración, ale
   const pubBefore = await req(baseUrl, '/api/public');
   assert.equal(pubBefore.status, 200);
   assert.equal(pubBefore.data.settings.companyName, 'Stockia');
+
+  const proxiedLogin = await req(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    extraHeaders: {
+      Origin: 'https://stockia.example',
+      'X-Forwarded-Host': 'stockia.example',
+      'X-Forwarded-Proto': 'https',
+    },
+    body: { email: 'invalid', password: 'anything' },
+  });
+  assert.equal(proxiedLogin.status, 400);
+  assert.equal(proxiedLogin.data.error, 'El correo no es válido.');
 
   // Unauthenticated access to protected routes must return 401
   const unauth = await req(baseUrl, '/api/dashboard');

@@ -24,13 +24,15 @@ const roles = ['admin', 'operator', 'viewer'];
 const connections = new Set();
 const app = express();
 app.disable('x-powered-by');
+// Vercel terminates TLS and forwards the client IP in X-Forwarded-For.
+app.set('trust proxy', 1);
 app.use(helmet());
 app.use((req, res, next) => {
   if (req.path.startsWith('/api')) res.set('Cache-Control', 'no-store');
   if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin) {
     try {
       const origin = new URL(req.headers.origin);
-      const own = new URL(`${req.secure ? 'https' : 'http'}://${req.get('host')}`);
+      const own = new URL(`${req.protocol}://${req.hostname}`);
       if (!['https:', 'http:'].includes(origin.protocol) || origin.origin !== own.origin) {
         return res.status(403).json({ error: 'No se permiten escrituras desde otro origen.' });
       }
