@@ -135,6 +135,19 @@ export default function App() {
     }
   };
 
+  const handleSaveCompanySettings = payload => handleSaveSettings({
+    companyName: payload.companyName,
+    headline: payload.headline,
+    subtitle: payload.subtitle,
+    mission: payload.mission,
+    vision: payload.vision,
+    primaryColor: payload.primaryColor,
+    logoUrl: payload.logoUrl,
+    contactEmail: payload.contactEmail,
+    contactPhone: payload.contactPhone,
+    address: payload.address,
+  });
+
   const handleLogout = async () => {
     try {
       await api('/auth/logout', { method: 'POST' });
@@ -266,7 +279,7 @@ export default function App() {
               )}
               {path === '/admin/empresa' && (
                 isAdmin ? (
-                  <Company settings={settings} onSave={handleSaveSettings} saving={savingSettings} navigate={navigate} />
+                  <Company settings={settings} onSave={handleSaveCompanySettings} saving={savingSettings} navigate={navigate} />
                 ) : (
                   <Empty title="Acceso restringido" description="Solo los administradores pueden editar la web corporativa." icon="Shield" />
                 )

@@ -132,6 +132,7 @@ test('QA Stockia: salud, auth, Mini-CMS, inventario, sensores, calibración, ale
   assert.equal(pubAfter.data.settings.primaryColor, '#1d4ed8');
   assert.equal(pubAfter.data.settings.mission, 'Nuestra misión actualizada en vivo.');
   assert.equal(pubAfter.data.settings.contactPhone, '+51 999 888 777');
+  assert.equal(cmsUpdate.data.settings.address, 'Av. Principal 123, Lima');
 
   // 4. Products & Shelves CRUD + Tare + Calibrate + Readings + Alerts
   const prod = await req(baseUrl, '/api/products', {
@@ -154,6 +155,21 @@ test('QA Stockia: salud, auth, Mini-CMS, inventario, sensores, calibración, ale
     },
   });
   assert.equal(shelf.status, 201);
+
+  const shelfUpdate = await req(baseUrl, `/api/shelves/${shelf.data.shelf.id}`, {
+    method: 'PUT',
+    cookie: adminCookie,
+    body: {
+      name: 'Repisa C1',
+      sensorId: 'TEST-C1',
+      location: 'Pasillo D',
+      productId: prod.data.product.id,
+      capacity: 20,
+      minStock: 5,
+    },
+  });
+  assert.equal(shelfUpdate.status, 200);
+  assert.equal(shelfUpdate.data.shelf.location, 'Pasillo D');
 
   // Deleting assigned product must return 409
   const delAssigned = await req(baseUrl, `/api/products/${prod.data.product.id}`, {
