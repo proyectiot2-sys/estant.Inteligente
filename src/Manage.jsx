@@ -15,8 +15,250 @@ export function Settings({ settings, onSave, saving, health }) { const [form,set
 
 export function Team({ toast }) { const [users,setUsers] = useState([]); const [open,setOpen] = useState(false); const [saving,setSaving] = useState(false); const load = () => api('/users').then(d => setUsers(d.users)).catch(e => toast(e.message,'error')); useEffect(() => {load();},[]); const save = async e => {e.preventDefault();setSaving(true);const body = Object.fromEntries(new FormData(e.currentTarget));try {await api('/users',{ method:'POST',body });await load();setOpen(false);toast('Usuario creado correctamente.');}catch(e){toast(e.message,'error');}finally{setSaving(false);}};return <><PageHeading eyebrow="ACCESO Y SEGURIDAD" title="Tu equipo, conectado" description="Cada persona con los permisos que necesita."><Button icon="Plus" onClick={() => setOpen(true)}>Invitar usuario</Button></PageHeading><div className="role-grid">{[{ name:'Administrador',icon:'ShieldCheck',copy:'Gestiona toda la plataforma, la web corporativa y los usuarios.' },{ name:'Operador',icon:'SlidersHorizontal',copy:'Gestiona productos, repisas, calibración e inventario. Revisa alertas.' },{ name:'Observador',icon:'Eye',copy:'Consulta el monitor, el historial y las alertas sin modificar datos.' }].map(r => <div className="panel role-card" key={r.name}><span className="stat-icon green"><I name={r.icon} /></span><h3>{r.name}</h3><p>{r.copy}</p></div>)}</div><div className="panel table-wrap"><table><thead><tr><th>Usuario</th><th>Correo</th><th>Rol</th><th>Acceso</th></tr></thead><tbody>{users.map(u => <tr key={u.id}><td><div className="table-product"><span className="avatar">{u.name.split(' ').map(s => s[0]).join('').slice(0,2)}</span><strong>{u.name}</strong></div></td><td>{u.email}</td><td><span className="category-pill">{{ admin:'Administrador',operator:'Operador',viewer:'Observador' }[u.role]}</span></td><td><Badge status="ok">Habilitado</Badge></td></tr>)}</tbody></table></div>{open && <Modal title="Crear acceso de usuario" description="La persona podrá entrar con el correo y la contraseña indicados. No se envía una invitación por correo." onClose={() => setOpen(false)}><form onSubmit={save} className="modal-form"><Field label="Nombre completo"><input name="name" required maxLength={100} /></Field><Field label="Correo electrónico"><input name="email" type="email" required /></Field><Field label="Contraseña" hint="Mínimo 12 caracteres. Compártela por un canal seguro."><input name="password" type="password" required minLength={12} autoComplete="new-password" /></Field><Field label="Rol"><select name="role"><option value="viewer">Observador</option><option value="operator">Operador</option><option value="admin">Administrador</option></select></Field><div className="modal-actions"><Button variant="secondary" type="button" onClick={() => setOpen(false)}>Cancelar</Button><Button type="submit" icon="Plus" disabled={saving}>{saving ? 'Creando…' : 'Crear usuario'}</Button></div></form></Modal>}</>; }
 
-export function ShelfModal({ shelf: s, products, onClose, refresh, toast, canEdit, demoMode, onSimulator }) { const [editing,setEditing] = useState(!s.id); const [calibrating,setCalibrating] = useState(false); const [busy,setBusy] = useState(false); const [confirm,setConfirm] = useState(''); const [form,setForm] = useState({ name:s.name || '',sensorId:s.sensorId || '',location:s.location || '',productId:s.productId || products[0]?.id || '',minStock:s.minStock ?? 5,capacity:s.capacity ?? 40 }); const perform = async (path,body,method = 'POST',msg = 'Cambios guardados.') => {setBusy(true);try{await api(path,{ method,body });await refresh();toast(msg);onClose();}catch(e){toast(e.message,'error');}finally{setBusy(false);}};return <Modal title={s.id ? s.name : 'Nueva repisa'} description={s.id ? `${s.sensorId} · ${s.location || 'Almacén principal'}` : 'Asocia un producto a un sensor para empezar a monitorear.'} onClose={onClose}>{editing ? <form className="modal-form" onSubmit={e => {e.preventDefault();perform(s.id ? `/shelves/${s.id}` : '/shelves',{ ...form,productId:String(form.productId),minStock:Number(form.minStock),capacity:Number(form.capacity) },s.id ? 'PUT' : 'POST');}}><div className="form-grid"><Field label="Nombre de repisa"><input required value={form.name} onChange={e => setForm({ ...form,name:e.target.value })} maxLength={80} placeholder="Repisa A1" /></Field><Field label="Identificador del sensor"><input required value={form.sensorId} onChange={e => setForm({ ...form,sensorId:e.target.value })} maxLength={80} placeholder="SENSOR-A1" /></Field><div className="span-two"><Field label="Producto asignado"><select required value={form.productId} onChange={e => setForm({ ...form,productId:e.target.value })}>{products.map(p => <option key={p.id} value={p.id}>{p.name} · {weight(p.unitWeight)}</option>)}</select></Field></div><Field label="Stock mínimo (unidades)"><input type="number" min="0" max="100000" required value={form.minStock} onChange={e => setForm({ ...form,minStock:e.target.value })} /></Field><Field label="Capacidad (unidades)"><input type="number" min="1" max="100000" required value={form.capacity} onChange={e => setForm({ ...form,capacity:e.target.value })} /></Field><div className="span-two"><Field label="Ubicación"><input maxLength={150} value={form.location} onChange={e => setForm({ ...form,location:e.target.value })} placeholder="Almacén principal · Pasillo A" /></Field></div></div><div className="info-note compact"><I name="CircleHelp" size={16} /><p>El peso unitario determina la cantidad calculada. Al cambiar el producto asignado, comprueba el peso y la tara antes de operar.</p></div><div className="modal-actions"><Button type="button" variant="secondary" onClick={() => s.id ? setEditing(false) : onClose()}>Cancelar</Button><Button type="submit" disabled={busy || !products.length} icon="Check">{busy ? 'Guardando…' : 'Guardar repisa'}</Button></div></form> : <div className="modal-form"><div className="shelf-detail-product"><span className="product-icon green"><I name="Package" size={29} /></span><div><h3>{s.productName}</h3><p>{s.sku} · {weight(s.unitWeight)} por unidad</p></div><Badge status={s.status} /></div><div className="shelf-detail-stats"><div><small>Unidades calculadas</small><strong>{num(s.quantity)}</strong></div><div><small>Peso actual</small><strong>{weight(s.weight)}</strong></div><div><small>Stock mínimo</small><strong>{num(s.minStock)} <span>unid.</span></strong></div></div><div className="detail-line"><span>Última lectura</span><strong>{date(s.lastReading)}</strong></div><div className="detail-line"><span>Capacidad máxima</span><strong>{s.capacity} unidades</strong></div><div className="detail-line"><span>Tara registrada</span><strong>{weight(s.tare)}</strong></div><div className="detail-line"><span>Factor de calibración</span><strong>{Number(s.calibration || 1).toFixed(4)}</strong></div>{s.status === 'anomaly' && <div className="info-note compact"><I name="AlertTriangle" size={18} /><p>El peso no coincide con unidades completas. La cantidad conserva la última lectura confiable y requiere revisión.</p></div>}{canEdit && <><div className="shelf-detail-actions"><Button icon="Pencil" variant="secondary" onClick={() => setEditing(true)}>Editar repisa</Button><Button icon="Scale" variant="secondary" onClick={() => setConfirm('tare')}>Tarar a cero</Button><Button icon="SlidersHorizontal" variant="secondary" onClick={() => setCalibrating(!calibrating)}>Calibrar</Button>{demoMode && <Button icon="Radio" variant="soft" onClick={() => {onClose();onSimulator(s);}}>Simular lectura</Button>}</div>{calibrating && <form className="calibration-form" onSubmit={e => {e.preventDefault();const f = new FormData(e.currentTarget);perform(`/shelves/${s.id}/calibrate`,{ knownWeight:Number(f.get('knownWeight')),rawWeight:Number(f.get('rawWeight')) },'POST','Calibración registrada.');}}><p>Coloca un peso de referencia. El servidor aplicará este factor a las próximas lecturas.</p><div className="form-grid"><Field label="Peso real conocido (g)"><input type="number" name="knownWeight" min="1" max="1000000" required /></Field><Field label="Lectura bruta del sensor (g)"><input type="number" name="rawWeight" min="1" max="1000000" required /></Field></div><Button type="submit" disabled={busy}>Aplicar calibración</Button></form>}<button className="danger-link" onClick={() => setConfirm('delete')}><I name="Trash2" size={14} />Eliminar repisa</button></>}{confirm && <div className="inline-confirm"><strong>{confirm === 'tare' ? '¿Establecer el peso actual como cero?' : '¿Eliminar esta repisa?'}</strong><p>{confirm === 'tare' ? 'Vacía la repisa antes de tarar. Esta acción cambia la referencia de peso y no se registra como un retiro.' : 'Se retirará del monitor. Sus movimientos históricos se conservarán.'}</p><div><Button variant="secondary" onClick={() => setConfirm('')}>Cancelar</Button><Button variant={confirm === 'delete' ? 'danger' : 'primary'} disabled={busy} onClick={() => perform(`/shelves/${s.id}${confirm === 'tare' ? '/tare' : ''}`,confirm === 'tare' ? {} : undefined,confirm === 'tare' ? 'POST' : 'DELETE',confirm === 'tare' ? 'Repisa tarada a cero.' : 'Repisa eliminada.')}>Confirmar</Button></div></div>}</div>}</Modal>; }
+export function ShelfModal({ shelf: s, products, onClose, refresh, toast, canEdit, demoMode, onSimulator }) {
+  const [editing, setEditing] = useState(!s.id);
+  const [calibrating, setCalibrating] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  const [form, setForm] = useState({
+    name: s.name || '',
+    sensorId: s.sensorId || '',
+    location: s.location || '',
+    productId: s.productId || products[0]?.id || '',
+    minStock: s.minStock ?? 5,
+    capacity: s.capacity ?? 40,
+  });
+  const perform = async (path, body, method = 'POST', msg = 'Cambios guardados.') => {
+    setBusy(true);
+    try {
+      await api(path, { method, body });
+      await refresh();
+      toast(msg);
+      onClose();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const calibrate = async e => {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    await perform(
+      `/shelves/${s.id}/calibrate`,
+      { knownWeight: Number(formData.get('knownWeight')) },
+      'POST',
+      'Calibración registrada con la última lectura del sensor.',
+    );
+  };
 
-export function ProductModal({ product, onClose, refresh, toast }) { const [busy,setBusy] = useState(false); const [confirm,setConfirm] = useState(false); const save = async e => {e.preventDefault();const f = Object.fromEntries(new FormData(e.currentTarget));setBusy(true);try{await api(product ? `/products/${product.id}` : '/products',{ method:product ? 'PUT' : 'POST',body:{ ...f,unitWeight:Number(f.unitWeight) } });await refresh();toast('Producto guardado.');onClose();}catch(e){toast(e.message,'error');}finally{setBusy(false);}};const remove = async () => {setBusy(true);try{await api(`/products/${product.id}`,{ method:'DELETE' });await refresh();toast('Producto eliminado.');onClose();}catch(e){toast(e.message,'error');}finally{setBusy(false);}};return <Modal title={product ? 'Editar producto' : 'Nuevo producto'} description="El peso por unidad permite calcular automáticamente tu stock." onClose={onClose}><form className="modal-form" onSubmit={save}><Field label="Nombre del producto"><input name="name" required maxLength={120} defaultValue={product?.name} placeholder="Atún en conserva 210 g" /></Field><div className="form-grid"><Field label="SKU / Código"><input name="sku" required maxLength={60} defaultValue={product?.sku} placeholder="ATN-210" /></Field><Field label="Categoría"><input name="category" list="categories" required maxLength={60} defaultValue={product?.category || 'Alimentos'} /><datalist id="categories"><option>Alimentos</option><option>Bebidas</option><option>Limpieza</option></datalist></Field></div><Field label="Peso unitario en gramos" hint="Usa el peso total real del producto, incluido su envase."><input name="unitWeight" type="number" step="0.01" min="1" max="1000000" required defaultValue={product?.unitWeight} placeholder="210" /></Field><Field label="Descripción"><textarea name="description" rows={2} maxLength={500} defaultValue={product?.description} /></Field>{product && <button type="button" className="danger-link" onClick={() => setConfirm(!confirm)}><I name="Trash2" size={14} />Eliminar producto</button>}{confirm && <div className="inline-confirm"><p>Solo se puede eliminar un producto que no esté asignado a una repisa.</p><Button type="button" variant="danger" disabled={busy} onClick={remove}>Confirmar eliminación</Button></div>}<div className="modal-actions"><Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button><Button type="submit" icon="Check" disabled={busy}>{busy ? 'Guardando…' : 'Guardar producto'}</Button></div></form></Modal>; }
+  return (
+    <Modal
+      title={s.id ? s.name : 'Nueva repisa'}
+      description={s.id ? `${s.sensorId} · ${s.location || 'Almacén principal'}` : 'Asocia un producto a un sensor para empezar a monitorear.'}
+      onClose={onClose}
+    >
+      {editing ? (
+        <form
+          className="modal-form"
+          onSubmit={e => {
+            e.preventDefault();
+            perform(
+              s.id ? `/shelves/${s.id}` : '/shelves',
+              { ...form, productId: String(form.productId), minStock: Number(form.minStock), capacity: Number(form.capacity) },
+              s.id ? 'PUT' : 'POST',
+            );
+          }}
+        >
+          <div className="form-grid">
+            <Field label="Nombre de repisa">
+              <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} maxLength={80} placeholder="Repisa A1" />
+            </Field>
+            <Field label="Identificador del sensor">
+              <input required value={form.sensorId} onChange={e => setForm({ ...form, sensorId: e.target.value })} maxLength={80} placeholder="SENSOR-A1" />
+            </Field>
+            <div className="span-two">
+              <Field label="Producto asignado">
+                <select required value={form.productId} onChange={e => setForm({ ...form, productId: e.target.value })}>
+                  {products.map(p => <option key={p.id} value={p.id}>{p.name} · {weight(p.unitWeight)}</option>)}
+                </select>
+              </Field>
+            </div>
+            <Field label="Stock mínimo (unidades)">
+              <input type="number" min="0" max="100000" required value={form.minStock} onChange={e => setForm({ ...form, minStock: e.target.value })} />
+            </Field>
+            <Field label="Capacidad (unidades)">
+              <input type="number" min="1" max="100000" required value={form.capacity} onChange={e => setForm({ ...form, capacity: e.target.value })} />
+            </Field>
+            <div className="span-two">
+              <Field label="Ubicación">
+                <input maxLength={150} value={form.location} onChange={e => setForm({ ...form, location: e.target.value })} placeholder="Almacén principal · Pasillo A" />
+              </Field>
+            </div>
+          </div>
+          <div className="info-note compact">
+            <I name="CircleHelp" size={16} />
+            <p>El peso unitario determina la cantidad calculada. Configura el peso real de una unidad y comprueba la tara antes de operar.</p>
+          </div>
+          <div className="modal-actions">
+            <Button type="button" variant="secondary" onClick={() => s.id ? setEditing(false) : onClose()}>Cancelar</Button>
+            <Button type="submit" disabled={busy || !products.length} icon="Check">{busy ? 'Guardando…' : 'Guardar repisa'}</Button>
+          </div>
+        </form>
+      ) : (
+        <div className="modal-form">
+          <div className="shelf-detail-product">
+            <span className="product-icon green"><I name="Package" size={29} /></span>
+            <div><h3>{s.productName}</h3><p>{s.sku} · {weight(s.unitWeight)} por unidad</p></div>
+            <Badge status={s.status} />
+          </div>
+          <div className="shelf-detail-stats">
+            <div><small>Unidades calculadas</small><strong>{num(s.quantity)}</strong></div>
+            <div><small>Peso actual</small><strong>{weight(s.weight)}</strong></div>
+            <div><small>Stock mínimo</small><strong>{num(s.minStock)} <span>unid.</span></strong></div>
+          </div>
+          <div className="detail-line"><span>Última lectura</span><strong>{date(s.lastReading)}</strong></div>
+          <div className="detail-line"><span>Capacidad máxima</span><strong>{s.capacity} unidades</strong></div>
+          <div className="detail-line"><span>Tara registrada</span><strong>{weight(s.tare)}</strong></div>
+          <div className="detail-line"><span>Factor de calibración</span><strong>{Number(s.calibration || 1).toFixed(4)}</strong></div>
+          {s.status === 'anomaly' && (
+            <div className="info-note compact">
+              <I name="AlertTriangle" size={18} />
+              <p>El peso no coincide con unidades completas. La cantidad conserva la última lectura confiable y requiere revisión.</p>
+            </div>
+          )}
+          {canEdit && (
+            <>
+              <div className="shelf-detail-actions">
+                <Button icon="Pencil" variant="secondary" onClick={() => setEditing(true)}>Editar repisa</Button>
+                <Button icon="Scale" variant="secondary" onClick={() => setConfirm('tare')}>Tarar a cero</Button>
+                <Button icon="SlidersHorizontal" variant="secondary" onClick={() => setCalibrating(!calibrating)}>Calibrar</Button>
+                {demoMode && <Button icon="Radio" variant="soft" onClick={() => { onClose(); onSimulator(s); }}>Simular lectura</Button>}
+              </div>
+              {calibrating && (
+                <form className="calibration-form" onSubmit={calibrate}>
+                  <p>Vacía la repisa y usa “Tarar a cero”. Luego coloca el peso patrón y espera una lectura reciente. La calibración usará automáticamente la última lectura recibida del sensor.</p>
+                  <div className="detail-line">
+                    <span>Lectura actual del sensor</span>
+                    <strong>{s.lastRawWeight == null ? 'Sin lectura' : weight(s.lastRawWeight)}</strong>
+                  </div>
+                  <Field label="Peso conocido colocado (g)" hint="Introduce el peso real de lo que colocaste sobre la repisa.">
+                    <input type="number" name="knownWeight" min="1" max="1000000" step="0.01" required />
+                  </Field>
+                  <Button type="submit" disabled={busy || !s.online || s.lastRawWeight == null}>Aplicar calibración</Button>
+                </form>
+              )}
+              <button className="danger-link" onClick={() => setConfirm('delete')}><I name="Trash2" size={14} />Eliminar repisa</button>
+            </>
+          )}
+          {confirm && (
+            <div className="inline-confirm">
+              <strong>{confirm === 'tare' ? '¿Establecer el peso actual como cero?' : '¿Eliminar esta repisa?'}</strong>
+              <p>{confirm === 'tare' ? 'Vacía la repisa antes de tarar. Esta acción cambia la referencia de peso y no se registra como un retiro.' : 'Se retirará del monitor. Sus movimientos históricos se conservarán.'}</p>
+              <div>
+                <Button variant="secondary" onClick={() => setConfirm('')}>Cancelar</Button>
+                <Button
+                  variant={confirm === 'delete' ? 'danger' : 'primary'}
+                  disabled={busy}
+                  onClick={() => perform(
+                    `/shelves/${s.id}${confirm === 'tare' ? '/tare' : ''}`,
+                    confirm === 'tare' ? {} : undefined,
+                    confirm === 'tare' ? 'POST' : 'DELETE',
+                    confirm === 'tare' ? 'Repisa tarada a cero.' : 'Repisa eliminada.',
+                  )}
+                >
+                  Confirmar
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+export function ProductModal({ product, onClose, refresh, toast }) {
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const save = async e => {
+    e.preventDefault();
+    const form = Object.fromEntries(new FormData(e.currentTarget));
+    setBusy(true);
+    try {
+      await api(product ? `/products/${product.id}` : '/products', {
+        method: product ? 'PUT' : 'POST',
+        body: { ...form, unitWeight: Number(form.unitWeight) },
+      });
+      await refresh();
+      toast('Producto guardado.');
+      onClose();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await api(`/products/${product.id}`, { method: 'DELETE' });
+      await refresh();
+      toast('Producto eliminado.');
+      onClose();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={product ? 'Editar producto' : 'Nuevo producto'}
+      description="El peso por unidad permite calcular automáticamente tu stock."
+      onClose={onClose}
+    >
+      <form className="modal-form" onSubmit={save}>
+        <Field label="Nombre del producto">
+          <input name="name" required maxLength={120} defaultValue={product?.name} placeholder="Atún en conserva 140 g" />
+        </Field>
+        <div className="form-grid">
+          <Field label="SKU / Código">
+            <input name="sku" required maxLength={60} defaultValue={product?.sku} placeholder="ATN-140" />
+          </Field>
+          <Field label="Categoría">
+            <input name="category" list="categories" required maxLength={60} defaultValue={product?.category || 'Alimentos'} />
+            <datalist id="categories"><option>Alimentos</option><option>Bebidas</option><option>Limpieza</option></datalist>
+          </Field>
+        </div>
+        <Field
+          label="Peso unitario en gramos"
+          hint="Pesa una unidad completa, incluido el envase. El peso neto de la etiqueta puede ser distinto al peso que mide la balanza."
+        >
+          <input name="unitWeight" type="number" step="0.01" min="1" max="1000000" required defaultValue={product?.unitWeight} placeholder="140" />
+        </Field>
+        <Field label="Descripción">
+          <textarea name="description" rows={2} maxLength={500} defaultValue={product?.description} />
+        </Field>
+        {product && (
+          <button type="button" className="danger-link" onClick={() => setConfirm(!confirm)}>
+            <I name="Trash2" size={14} />Eliminar producto
+          </button>
+        )}
+        {confirm && (
+          <div className="inline-confirm">
+            <p>Solo se puede eliminar un producto que no esté asignado a una repisa.</p>
+            <Button type="button" variant="danger" disabled={busy} onClick={remove}>Confirmar eliminación</Button>
+          </div>
+        )}
+        <div className="modal-actions">
+          <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
+          <Button type="submit" icon="Check" disabled={busy}>{busy ? 'Guardando…' : 'Guardar producto'}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
 
 export function Simulator({ shelves, initial, onClose, refresh, toast, demoMode, canEdit }) { const [id,setId] = useState(String(initial?.id || shelves[0]?.id || '')); const s = shelves.find(s => String(s.id) === id); const [scenario,setScenario] = useState('normal'); const [raw,setRaw] = useState(initial?.weight ?? shelves[0]?.weight ?? 0); const [motion,setMotion] = useState(true); const [busy,setBusy] = useState(false); const change = (value,selected = s) => {setScenario(value);if(!selected)return; const effective = value === 'empty' ? 0 : value === 'low' ? Math.max(0,selected.minStock-1)*selected.unitWeight : value === 'unknown' ? selected.quantity*selected.unitWeight + selected.unitWeight*0.45 : value === 'outside-hours' ? Math.max(0,selected.quantity-2)*selected.unitWeight : selected.weight;setRaw(Math.round(effective/(selected.calibration || 1)+(selected.tare || 0)));}; const send = async e => {e.preventDefault();setBusy(true);try{await api(`/shelves/${id}/reading`,{ method:'POST',body:{ weight:Number(raw),motion,scenario } });await refresh();toast('Lectura simulada recibida. Inventario y alertas actualizados.');onClose();}catch(e){toast(e.message,'error');}finally{setBusy(false);}};return <Modal title="Simulador de sensores" description="Prueba el flujo completo sin conectar hardware." onClose={onClose}>{!demoMode ? <div className="modal-form"><Empty title="Las lecturas de prueba están deshabilitadas" description="En el entorno real, envía lecturas a la API autenticada de sensores. El simulador solo está disponible en demostración." icon="Shield" /></div> : !canEdit ? <div className="modal-form"><Empty title="Tu acceso es de solo lectura" description="Un administrador u operador puede registrar lecturas." icon="Eye" /></div> : <form className="modal-form" onSubmit={send}><div className="demo-strip modal-demo"><I name="Radio" size={16} /><span>Esta lectura y sus movimientos se etiquetarán como simulados.</span></div><Field label="Repisa / Sensor"><select value={id} onChange={e => {setId(e.target.value);change(scenario,shelves.find(s => String(s.id) === e.target.value));}}>{shelves.map(s => <option key={s.id} value={s.id}>{s.name} · {s.productName}</option>)}</select></Field><Field label="Escenario de prueba"><select value={scenario} onChange={e => change(e.target.value)}><option value="normal">Lectura de peso normal</option><option value="low">Stock por debajo del mínimo</option><option value="empty">Repisa vacía</option><option value="unknown">Peso no reconocido / Objeto ajeno</option><option value="outside-hours">Retiro fuera de horario (simulado)</option></select></Field><Field label="Peso bruto del sensor (gramos)" hint={s ? `Peso unitario: ${weight(s.unitWeight)} · Stock actual: ${s.quantity} unidades · Tara: ${weight(s.tare)}` : ''}><input type="number" value={raw} onChange={e => setRaw(e.target.value)} step="0.01" min="0" max="1000000" required /></Field><label className="checkbox-row"><input type="checkbox" checked={motion} onChange={e => setMotion(e.target.checked)} /><span>Sensor de movimiento activado</span><I name="Activity" size={16} /></label><div className="info-note compact"><I name="Zap" size={17} /><p>Una variación de peso válida genera un ingreso o retiro. Un peso ajeno genera una alerta y conserva la última cantidad confiable.</p></div><div className="modal-actions"><Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button><Button type="submit" icon="Radio" disabled={busy || !s}>{busy ? 'Enviando…' : 'Enviar lectura simulada'}</Button></div></form>}</Modal>; }

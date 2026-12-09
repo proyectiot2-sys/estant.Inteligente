@@ -423,9 +423,8 @@ app.post('/api/shelves/:id/tare', editors, async (req, res) => {
   res.json({ shelf });
 });
 app.post('/api/shelves/:id/calibrate', editors, async (req, res) => {
-  object(req.body, ['knownWeight', 'rawWeight'], ['knownWeight', 'rawWeight']);
+  object(req.body, ['knownWeight'], ['knownWeight']);
   number(req.body.knownWeight, 'Peso conocido', 0.001);
-  number(req.body.rawWeight, 'Peso bruto', 0.001);
   const shelf = await transformShelf(req.params.id, 'calibrate', req.body, req.user.id);
   inventoryChanged();
   res.json({ shelf });

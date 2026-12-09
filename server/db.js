@@ -140,6 +140,7 @@ export function shelfJSON(row) {
     productId: row.product_id, productName: row.product_name, sku: row.sku, category: row.category,
     unitWeight: Number(row.unit_weight), minStock: Number(row.min_stock), capacity: Number(row.capacity),
     weight: Number(row.weight), quantity, status, lastReading: row.last_reading,
+    lastRawWeight: row.last_raw === null ? null : Number(row.last_raw),
     online: Boolean(row.last_reading && Date.now() - Date.parse(row.last_reading) < 5 * 60 * 1000),
     tare: Number(row.tare), calibration: Number(row.calibration),
     supplier: supplierRef(row),
@@ -259,12 +260,17 @@ export async function transformShelf(id, operation, values, actorId) {
   return writeTransaction(async conn => {
     const row = await shelfRow(conn, id);
     if (row.last_raw === null) fail(400, 'Se necesita una lectura del sensor antes de ajustar la repisa.');
+    const readingAt = Date.parse(row.last_reading);
+    if (!Number.isFinite(readingAt) || Date.now() - readingAt > 5 * 60 * 1000) {
+      fail(409, 'El sensor no tiene una lectura reciente. Comprueba que esté conectado e inténtalo de nuevo.');
+    }
     const now = new Date().toISOString();
+    const latestRawWeight = Number(row.last_raw);
     let tare = Number(row.tare), calibration = Number(row.calibration);
-    if (operation === 'tare') tare = Number(row.last_raw);
+    if (operation === 'tare') tare = latestRawWeight;
     else {
-      if (values.rawWeight <= tare) fail(400, 'El peso bruto de calibración debe superar la tara.');
-      calibration = values.knownWeight / (values.rawWeight - tare);
+      if (latestRawWeight <= tare) fail(400, 'El peso de referencia debe superar la tara. Vacía y tara la repisa antes de calibrar.');
+      calibration = values.knownWeight / (latestRawWeight - tare);
       if (!Number.isFinite(calibration) || calibration < 0.0001 || calibration > 10000) fail(400, 'El factor de calibración está fuera del rango permitido.');
     }
     const reading = interpretWeight({ ...row, tare, calibration }, Number(row.last_raw));
@@ -272,7 +278,7 @@ export async function transformShelf(id, operation, values, actorId) {
       [tare, calibration, reading.weight, reading.unknown ? Number(row.quantity) : reading.quantity,
         reading.unknown ? Number(row.trustworthy_weight) : reading.weight, Number(reading.unknown), id]);
     await execute(conn, 'INSERT INTO audits (id,user_id,shelf_id,action,details,created_at) VALUES (?,?,?,?,?,?)',
-      [randomUUID(), actorId, id, operation, JSON.stringify({ ...values, latestRawWeight: Number(row.last_raw), tare, calibration }), now]);
+      [randomUUID(), actorId, id, operation, JSON.stringify({ ...values, latestRawWeight, tare, calibration }), now]);
     const updated = await shelfRow(conn, id);
     await conditionAlert(conn, updated, 'unknown_weight', reading.unknown, demoMode, now);
     if (!reading.unknown) await syncStockAlerts(conn, updated, demoMode, now);

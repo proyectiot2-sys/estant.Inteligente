@@ -139,7 +139,7 @@ test('QA Stockia: salud, auth, Mini-CMS, inventario, sensores, calibración, ale
   const prod = await req(baseUrl, '/api/products', {
     method: 'POST',
     cookie: adminCookie,
-    body: { name: 'Café Molido', sku: 'CAF-250', category: 'Alimentos', unitWeight: 250, description: 'Bolsa 250g' },
+    body: { name: 'Atún en conserva', sku: 'ATN-140', category: 'Alimentos', unitWeight: 140, description: 'Lata 140g' },
   });
   assert.equal(prod.status, 201);
 
@@ -183,29 +183,32 @@ test('QA Stockia: salud, auth, Mini-CMS, inventario, sensores, calibración, ale
   const reading = await req(baseUrl, `/api/shelves/${shelf.data.shelf.id}/reading`, {
     method: 'POST',
     cookie: adminCookie,
-    body: { weight: 500, motion: true, scenario: 'low' },
+    body: { weight: 420, motion: true, scenario: 'low' },
   });
   assert.equal(reading.status, 200);
-  assert.equal(reading.data.shelf.quantity, 2);
+  assert.equal(reading.data.shelf.quantity, 3);
   assert.equal(reading.data.shelf.status, 'low');
 
   // Reading -> unknown_weight anomaly preserves previous quantity
   const anomaly = await req(baseUrl, `/api/shelves/${shelf.data.shelf.id}/reading`, {
     method: 'POST',
     cookie: adminCookie,
-    body: { weight: 610, motion: false, scenario: 'unknown' },
+    body: { weight: 420, motion: false, scenario: 'unknown' },
   });
   assert.equal(anomaly.status, 200);
   assert.equal(anomaly.data.shelf.status, 'anomaly');
-  assert.equal(anomaly.data.shelf.quantity, 2);
+  assert.equal(anomaly.data.shelf.quantity, 3);
+  assert.equal(anomaly.data.shelf.lastRawWeight, 420);
 
   // Calibrate & Tare
   const calibrate = await req(baseUrl, `/api/shelves/${shelf.data.shelf.id}/calibrate`, {
     method: 'POST',
     cookie: adminCookie,
-    body: { knownWeight: 500, rawWeight: 500 },
+    body: { knownWeight: 140 },
   });
   assert.equal(calibrate.status, 200);
+  assert.equal(calibrate.data.shelf.weight, 140);
+  assert.equal(calibrate.data.shelf.quantity, 1);
 
   const alerts = await req(baseUrl, '/api/alerts', { cookie: adminCookie });
   assert.equal(alerts.status, 200);
@@ -245,8 +248,8 @@ test('QA Stockia: salud, auth, Mini-CMS, inventario, sensores, calibración, ale
     method: 'PUT',
     cookie: adminCookie,
     body: {
-      name: 'Café Molido', sku: 'CAF-250', category: 'Alimentos', unitWeight: 250,
-      description: 'Bolsa 250g', supplierId: supplier.data.supplier.id,
+      name: 'Atún en conserva', sku: 'ATN-140', category: 'Alimentos', unitWeight: 140,
+      description: 'Lata 140g', supplierId: supplier.data.supplier.id,
     },
   });
   assert.equal(assignSupplier.status, 200);
@@ -262,7 +265,7 @@ test('QA Stockia: salud, auth, Mini-CMS, inventario, sensores, calibración, ale
     body: { channel: 'record' },
   });
   assert.equal(recordedMessage.status, 201);
-  assert.ok(recordedMessage.data.message.message.includes('Café Molido'));
+  assert.ok(recordedMessage.data.message.message.includes('Atún en conserva'));
   assert.equal(recordedMessage.data.links.email.startsWith('mailto:'), true);
 
   const whatsappMessage = await req(baseUrl, `/api/shelves/${shelf.data.shelf.id}/supplier-message`, {
@@ -282,7 +285,7 @@ test('QA Stockia: salud, auth, Mini-CMS, inventario, sensores, calibración, ale
 
   const messageHistory = await req(baseUrl, '/api/supplier-messages', { cookie: adminCookie });
   assert.equal(messageHistory.status, 200);
-  assert.ok(messageHistory.data.messages.some(m => m.productName === 'Café Molido'));
+  assert.ok(messageHistory.data.messages.some(m => m.productName === 'Atún en conserva'));
 
   // Dashboard & Movements
   const dash = await req(baseUrl, '/api/dashboard', { cookie: adminCookie });
