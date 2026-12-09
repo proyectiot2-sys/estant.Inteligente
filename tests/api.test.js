@@ -14,6 +14,7 @@ async function startServer(dbPath) {
       TURSO_DATABASE_URL: '',
       TURSO_AUTH_TOKEN: '',
       NODE_ENV: 'test',
+      DEMO_MODE: 'true',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -218,6 +219,71 @@ test('QA Stockia: salud, auth, Mini-CMS, inventario, sensores, calibración, ale
   });
   assert.equal(markRead.status, 200);
 
+  // 4b. Suppliers, product assignments and provider notifications
+  const messageWithoutSupplier = await req(baseUrl, `/api/shelves/${shelf.data.shelf.id}/supplier-message`, {
+    method: 'POST',
+    cookie: adminCookie,
+    body: { channel: 'record' },
+  });
+  assert.equal(messageWithoutSupplier.status, 409);
+
+  const supplier = await req(baseUrl, '/api/suppliers', {
+    method: 'POST',
+    cookie: adminCookie,
+    body: {
+      name: 'Proveedor de Prueba',
+      contactName: 'Lucía Ramos',
+      email: 'ventas@proveedor.test',
+      phone: '+51 900 111 222',
+      notes: 'Entrega en 24 horas.',
+    },
+  });
+  assert.equal(supplier.status, 201);
+  assert.equal(supplier.data.supplier.name, 'Proveedor de Prueba');
+
+  const assignSupplier = await req(baseUrl, `/api/products/${prod.data.product.id}`, {
+    method: 'PUT',
+    cookie: adminCookie,
+    body: {
+      name: 'Café Molido', sku: 'CAF-250', category: 'Alimentos', unitWeight: 250,
+      description: 'Bolsa 250g', supplierId: supplier.data.supplier.id,
+    },
+  });
+  assert.equal(assignSupplier.status, 200);
+  assert.equal(assignSupplier.data.product.supplier.name, 'Proveedor de Prueba');
+
+  const shelvesWithSupplier = await req(baseUrl, '/api/shelves', { cookie: adminCookie });
+  const linkedShelf = shelvesWithSupplier.data.shelves.find(s => s.id === shelf.data.shelf.id);
+  assert.equal(linkedShelf.supplier.name, 'Proveedor de Prueba');
+
+  const recordedMessage = await req(baseUrl, `/api/shelves/${shelf.data.shelf.id}/supplier-message`, {
+    method: 'POST',
+    cookie: adminCookie,
+    body: { channel: 'record' },
+  });
+  assert.equal(recordedMessage.status, 201);
+  assert.ok(recordedMessage.data.message.message.includes('Café Molido'));
+  assert.equal(recordedMessage.data.links.email.startsWith('mailto:'), true);
+
+  const whatsappMessage = await req(baseUrl, `/api/shelves/${shelf.data.shelf.id}/supplier-message`, {
+    method: 'POST',
+    cookie: adminCookie,
+    body: { channel: 'whatsapp', message: 'Hola, necesitamos reponer café.' },
+  });
+  assert.equal(whatsappMessage.status, 201);
+  assert.equal(whatsappMessage.data.links.whatsapp.startsWith('https://wa.me/51900111222'), true);
+
+  const invalidChannel = await req(baseUrl, `/api/shelves/${shelf.data.shelf.id}/supplier-message`, {
+    method: 'POST',
+    cookie: adminCookie,
+    body: { channel: 'sms' },
+  });
+  assert.equal(invalidChannel.status, 400);
+
+  const messageHistory = await req(baseUrl, '/api/supplier-messages', { cookie: adminCookie });
+  assert.equal(messageHistory.status, 200);
+  assert.ok(messageHistory.data.messages.some(m => m.productName === 'Café Molido'));
+
   // Dashboard & Movements
   const dash = await req(baseUrl, '/api/dashboard', { cookie: adminCookie });
   assert.equal(dash.status, 200);
@@ -249,4 +315,18 @@ test('QA Stockia: salud, auth, Mini-CMS, inventario, sensores, calibración, ale
     body: { name: 'X', sku: 'X-1', category: 'Alimentos', unitWeight: 100 },
   });
   assert.equal(forbiddenProduct.status, 403);
+
+  const forbiddenSupplier = await req(baseUrl, '/api/suppliers', {
+    method: 'POST',
+    cookie: viewerCookie,
+    body: { name: 'Proveedor no autorizado' },
+  });
+  assert.equal(forbiddenSupplier.status, 403);
+
+  const forbiddenMessage = await req(baseUrl, `/api/shelves/${shelf.data.shelf.id}/supplier-message`, {
+    method: 'POST',
+    cookie: viewerCookie,
+    body: { channel: 'record' },
+  });
+  assert.equal(forbiddenMessage.status, 403);
 });

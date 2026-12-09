@@ -8,6 +8,7 @@
     }
   },
   "rewrites": [
+    { "source": "/app", "destination": "/app/" },
     { "source": "/api/:path*", "destination": "/api?__path=:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]

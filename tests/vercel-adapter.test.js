@@ -12,6 +12,7 @@ test('Vercel rewrite adapter restores the original /api path', async t => {
   process.env.TURSO_DATABASE_URL = '';
   process.env.TURSO_AUTH_TOKEN = '';
   process.env.NODE_ENV = 'test';
+  process.env.DEMO_MODE = 'true';
 
   const { default: handler } = await import('../api/index.js');
   const server = http.createServer((req, res) => handler(req, res));

@@ -69,12 +69,64 @@ export async function getSettings(conn = db) {
   for (const row of rows) if (Object.hasOwn(defaultSettings, row.key)) settings[row.key] = JSON.parse(row.value);
   return { ...settings, demoMode };
 }
+function supplierRef(row) {
+  if (!row.supplier_id) return null;
+  return {
+    id: row.supplier_id,
+    name: row.supplier_name,
+    contactName: row.supplier_contact_name || '',
+    email: row.supplier_email || '',
+    phone: row.supplier_phone || '',
+  };
+}
+export function supplierJSON(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    contactName: row.contact_name || '',
+    email: row.email || '',
+    phone: row.phone || '',
+    notes: row.notes || '',
+    productCount: Number(row.product_count || 0),
+    createdAt: row.created_at,
+  };
+}
+export function supplierMessageJSON(row) {
+  return {
+    id: row.id,
+    supplierId: row.supplier_id,
+    supplierName: row.supplier_name,
+    productId: row.product_id,
+    productName: row.product_name,
+    shelfId: row.shelf_id,
+    shelfName: row.shelf_name,
+    channel: row.channel,
+    message: row.message,
+    createdAt: row.created_at,
+    createdByName: row.created_by_name || '',
+  };
+}
 export function productJSON(row) {
   return { id: row.id, name: row.name, sku: row.sku, category: row.category,
-    unitWeight: Number(row.unit_weight), description: row.description };
+    unitWeight: Number(row.unit_weight), description: row.description,
+    supplierId: row.supplier_id || null, supplier: supplierRef(row) };
 }
-const shelfSelect = `SELECT s.*, p.name AS product_name, p.sku, p.category, p.unit_weight
-  FROM shelves s JOIN products p ON p.id = s.product_id`;
+const productSelect = `SELECT p.*, sup.name AS supplier_name, sup.contact_name AS supplier_contact_name,
+  sup.email AS supplier_email, sup.phone AS supplier_phone
+  FROM products p LEFT JOIN suppliers sup ON sup.id = p.supplier_id`;
+export async function getProducts(conn = db) {
+  return (await execute(conn, `${productSelect} ORDER BY p.name COLLATE NOCASE`)).rows.map(productJSON);
+}
+export async function productRow(conn, id) {
+  const row = await one(conn, `${productSelect} WHERE p.id = ?`, [id]);
+  if (!row) fail(404, 'Producto no encontrado.');
+  return row;
+}
+const shelfSelect = `SELECT s.*, p.name AS product_name, p.sku, p.category, p.unit_weight,
+  p.supplier_id, sup.name AS supplier_name, sup.contact_name AS supplier_contact_name,
+  sup.email AS supplier_email, sup.phone AS supplier_phone
+  FROM shelves s JOIN products p ON p.id = s.product_id
+  LEFT JOIN suppliers sup ON sup.id = p.supplier_id`;
 export async function shelfRow(conn, id) {
   const row = await one(conn, `${shelfSelect} WHERE s.id = ?`, [id]);
   if (!row) fail(404, 'Repisa no encontrada.');
@@ -90,7 +142,27 @@ export function shelfJSON(row) {
     weight: Number(row.weight), quantity, status, lastReading: row.last_reading,
     online: Boolean(row.last_reading && Date.now() - Date.parse(row.last_reading) < 5 * 60 * 1000),
     tare: Number(row.tare), calibration: Number(row.calibration),
+    supplier: supplierRef(row),
   };
+}
+export async function getSuppliers(conn = db) {
+  const rows = (await execute(conn, `SELECT sup.*,
+    (SELECT COUNT(*) FROM products p WHERE p.supplier_id = sup.id) AS product_count
+    FROM suppliers sup ORDER BY sup.name COLLATE NOCASE`)).rows;
+  return rows.map(supplierJSON);
+}
+export async function supplierRow(conn, id) {
+  const row = await one(conn, `SELECT sup.*,
+    (SELECT COUNT(*) FROM products p WHERE p.supplier_id = sup.id) AS product_count
+    FROM suppliers sup WHERE sup.id = ?`, [id]);
+  if (!row) fail(404, 'Proveedor no encontrado.');
+  return supplierJSON(row);
+}
+export async function getSupplierMessages(conn = db, limit = 200) {
+  const rows = (await execute(conn, `SELECT m.*, u.name AS created_by_name
+    FROM supplier_messages m LEFT JOIN users u ON u.id = m.created_by
+    ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`, [limit])).rows;
+  return rows.map(supplierMessageJSON);
 }
 export async function getShelves(conn = db) {
   return (await execute(conn, `${shelfSelect} ORDER BY s.name COLLATE NOCASE`)).rows.map(shelfJSON);
@@ -213,7 +285,8 @@ export async function initializeDatabase() {
   const url = process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL || defaultLocal;
   const local = url.startsWith('file:');
   databaseKind = local ? 'sqlite' : 'turso';
-  demoMode = local && process.env.NODE_ENV !== 'production';
+  // Real operation is the default. Demo data is only created when explicitly requested.
+  demoMode = local && process.env.DEMO_MODE === 'true';
   if (local) {
     const filename = url.slice(5);
     if (filename !== ':memory:') await mkdir(path.dirname(path.resolve(filename)), { recursive: true });
@@ -228,8 +301,12 @@ export async function initializeDatabase() {
       password_hash TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('admin','operator','viewer')),created_at TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at TEXT NOT NULL,created_at TEXT NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS suppliers (id TEXT PRIMARY KEY,name TEXT NOT NULL,
+      contact_name TEXT NOT NULL DEFAULT '',email TEXT NOT NULL DEFAULT '',phone TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY,name TEXT NOT NULL,sku TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      category TEXT NOT NULL,unit_weight REAL NOT NULL CHECK(unit_weight > 0),description TEXT NOT NULL DEFAULT '')`,
+      category TEXT NOT NULL,unit_weight REAL NOT NULL CHECK(unit_weight > 0),description TEXT NOT NULL DEFAULT '',
+      supplier_id TEXT REFERENCES suppliers(id) ON DELETE SET NULL)`,
     `CREATE TABLE IF NOT EXISTS shelves (id TEXT PRIMARY KEY,name TEXT NOT NULL,sensor_id TEXT NOT NULL UNIQUE COLLATE NOCASE,
       location TEXT NOT NULL,product_id TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
       capacity INTEGER NOT NULL CHECK(capacity > 0),min_stock INTEGER NOT NULL CHECK(min_stock >= 0 AND min_stock <= capacity),
@@ -247,14 +324,27 @@ export async function initializeDatabase() {
       shelf_name TEXT NOT NULL,product_name TEXT NOT NULL,type TEXT NOT NULL,severity TEXT NOT NULL,
       title TEXT NOT NULL,message TEXT NOT NULL,created_at TEXT NOT NULL,is_read INTEGER NOT NULL DEFAULT 0,
       simulated INTEGER NOT NULL,resolved_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS supplier_messages (id TEXT PRIMARY KEY,
+      supplier_id TEXT REFERENCES suppliers(id) ON DELETE SET NULL,supplier_name TEXT NOT NULL,
+      product_id TEXT REFERENCES products(id) ON DELETE SET NULL,product_name TEXT NOT NULL,
+      shelf_id TEXT REFERENCES shelves(id) ON DELETE SET NULL,shelf_name TEXT NOT NULL,
+      channel TEXT NOT NULL CHECK(channel IN ('whatsapp','email','record')),message TEXT NOT NULL,
+      created_at TEXT NOT NULL,created_by TEXT REFERENCES users(id) ON DELETE SET NULL)`,
     `CREATE UNIQUE INDEX IF NOT EXISTS alerts_active ON alerts(shelf_id,type) WHERE resolved_at IS NULL`,
     `CREATE INDEX IF NOT EXISTS movements_created ON movements(created_at)`,
     `CREATE INDEX IF NOT EXISTS readings_shelf_created ON readings(shelf_id,created_at)`,
     `CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at)`,
+    `CREATE INDEX IF NOT EXISTS supplier_messages_created ON supplier_messages(created_at)`,
     `CREATE TABLE IF NOT EXISTS audits (id TEXT PRIMARY KEY,user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
       shelf_id TEXT REFERENCES shelves(id) ON DELETE SET NULL,action TEXT NOT NULL,details TEXT NOT NULL,created_at TEXT NOT NULL)`,
   ];
   await db.batch(schema, 'write');
+  // Add the supplier relation to databases created before provider support existed.
+  const productColumns = (await execute(db, 'PRAGMA table_info(products)')).rows;
+  if (!productColumns.some(column => column.name === 'supplier_id')) {
+    await execute(db, 'ALTER TABLE products ADD COLUMN supplier_id TEXT REFERENCES suppliers(id) ON DELETE SET NULL');
+  }
+  await execute(db, 'CREATE INDEX IF NOT EXISTS products_supplier ON products(supplier_id)');
   await writeTransaction(async conn => {
     const origin = await one(conn, "SELECT value FROM metadata WHERE key = 'dataset_origin'");
     if (!demoMode && origin?.value === 'demo') fail(500, 'Esta base contiene datos demo. Usa una base nueva para el modo real.');
@@ -286,11 +376,27 @@ export async function initializeDatabase() {
           [randomUUID(), 'Administrador', email, await hashPassword(password), 'admin', now]);
       }
     }
+    if (demoMode) await ensureDemoSuppliers(conn, now);
     await execute(conn, "INSERT OR IGNORE INTO metadata (key,value) VALUES ('dataset_origin',?)", [demoMode ? 'demo' : 'live']);
     await execute(conn, 'DELETE FROM sessions WHERE expires_at <= ?', [now]);
   });
   return db;
 }
+async function ensureDemoSuppliers(conn, now) {
+  if (Number((await one(conn, 'SELECT COUNT(*) AS count FROM suppliers')).count) > 0) return;
+  const suppliers = [
+    ['Distribuidora Andina', 'María Quispe', 'ventas@andina.pe', '+51 987 111 222', 'Alimentos', 'Entrega en 48 horas.'],
+    ['Bebidas del Norte', 'Carlos Rojas', 'pedidos@bebidasnorte.pe', '+51 976 333 444', 'Bebidas', 'Pedido mínimo de 12 unidades.'],
+    ['Limpieza Total', 'Ana Torres', 'contacto@limpiezatotal.pe', '+51 965 555 666', 'Limpieza', 'Atención de lunes a viernes.'],
+  ];
+  for (const [name, contactName, email, phone, category, notes] of suppliers) {
+    const id = randomUUID();
+    await execute(conn, `INSERT INTO suppliers (id,name,contact_name,email,phone,notes,created_at)
+      VALUES (?,?,?,?,?,?,?)`, [id, name, contactName, email, phone, notes, now]);
+    await execute(conn, 'UPDATE products SET supplier_id=? WHERE category=? AND supplier_id IS NULL', [id, category]);
+  }
+}
+
 async function seedDemo(conn, now) {
   const products = [
     ['Atún en conserva', 'ALI-001', 'Alimentos', 210, 42, 60, 10, 'A1'],

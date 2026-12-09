@@ -3,12 +3,19 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "app"
+  ],
   "engines": {
     "node": "24.x"
   },
   "scripts": {
-    "dev": "concurrently -k -n API,WEB -c green,cyan \"node --watch server/index.js\" \"vite --host 0.0.0.0\"",
-    "build": "vite build",
+    "dev": "concurrently -k -n API,WEB,APP -c green,cyan,magenta \"node --watch server/index.js\" \"vite --host 0.0.0.0\" \"npm run dev -w stockia-app -- --host 0.0.0.0\"",
+    "dev:web": "vite --host 0.0.0.0",
+    "dev:app": "npm run dev -w stockia-app -- --host 0.0.0.0",
+    "build": "npm run build:web && npm run build:app",
+    "build:web": "vite build",
+    "build:app": "npm run build -w stockia-app",
     "start": "node server/index.js",
     "create-admin": "node scripts/create-admin.js",
     "test": "node --test tests/*.test.js"

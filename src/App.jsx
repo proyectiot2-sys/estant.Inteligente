@@ -6,6 +6,7 @@ import {
 } from './Manage.jsx';
 
 const ROLE_LABELS = { admin: 'Administrador', operator: 'Operador', viewer: 'Observador' };
+const APP_URL = import.meta.env.DEV ? 'http://localhost:5174/app/' : '/app/';
 
 const DEMO_ACCOUNTS = [
   { label: 'Admin', email: 'admin@stockia.local', password: 'DemoAdmin2026!' },
@@ -211,6 +212,10 @@ export default function App() {
             </nav>
 
             <div className="sidebar-foot">
+              <button className="nav-link subtle" onClick={() => window.open(APP_URL, '_blank', 'noopener,noreferrer')}>
+                <I name="Smartphone" size={16} />
+                <span>App de alertas de stock</span>
+              </button>
               <button className="nav-link subtle" onClick={() => navigate('/')}>
                 <I name="ExternalLink" size={16} />
                 <span>Ver web pública</span>

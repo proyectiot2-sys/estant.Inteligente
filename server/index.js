@@ -8,8 +8,9 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import {
   db, demoMode, databaseKind, SESSION_MS, defaultSettings, initializeDatabase,
   execute, one, writeTransaction, fail, hashPassword, verifyPassword, publicUser,
-  getSettings, getShelves, shelfRow, shelfJSON, productJSON, getMovements,
+  getSettings, getShelves, shelfRow, shelfJSON, productJSON, getProducts, productRow, getMovements,
   getAlerts, movementJSON, recordReading, transformShelf, syncStockAlerts,
+  getSuppliers, supplierRow, getSupplierMessages, supplierMessageJSON,
 } from './db.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,7 +33,11 @@ app.use((req, res, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin) {
     try {
       const origin = new URL(req.headers.origin);
-      const own = new URL(`${req.protocol}://${req.hostname}`);
+      // req.hostname omits the port, which breaks local dev on :3001/:5173.
+      // Prefer the full forwarded host when trusting the proxy, then Host.
+      const forwarded = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
+      const host = forwarded || req.headers.host || req.hostname;
+      const own = new URL(`${req.protocol}://${host}`);
       if (!['https:', 'http:'].includes(origin.protocol) || origin.origin !== own.origin) {
         return res.status(403).json({ error: 'No se permiten escrituras desde otro origen.' });
       }
@@ -79,10 +84,50 @@ function role(value) {
   return value;
 }
 function productBody(body) {
-  object(body, ['name', 'sku', 'category', 'unitWeight', 'description'], ['name', 'sku', 'category', 'unitWeight']);
+  object(body, ['name', 'sku', 'category', 'unitWeight', 'description', 'supplierId'], ['name', 'sku', 'category', 'unitWeight']);
   return { name: text(body.name, 'Nombre'), sku: text(body.sku, 'SKU', 64),
     category: text(body.category, 'Categoría', 80), unitWeight: number(body.unitWeight, 'Peso unitario', 0.001),
-    description: body.description === undefined ? '' : text(body.description, 'Descripción', 2000, 0) };
+    description: body.description === undefined ? '' : text(body.description, 'Descripción', 2000, 0),
+    supplierId: body.supplierId === undefined ? undefined
+      : body.supplierId === null || body.supplierId === '' ? null : text(body.supplierId, 'Proveedor', 100) };
+}
+function supplierBody(body) {
+  object(body, ['name', 'contactName', 'email', 'phone', 'notes'], ['name']);
+  const result = {
+    name: text(body.name, 'Nombre del proveedor'),
+    contactName: body.contactName === undefined ? '' : text(body.contactName, 'Contacto', 120, 0),
+    email: '',
+    phone: body.phone === undefined ? '' : text(body.phone, 'Teléfono', 40, 0),
+    notes: body.notes === undefined ? '' : text(body.notes, 'Notas', 500, 0),
+  };
+  if (body.email !== undefined && body.email !== '') result.email = email(body.email);
+  if (result.phone && !/^[+()0-9\s.-]{6,40}$/.test(result.phone)) {
+    fail(400, 'El teléfono debe contener entre 6 y 40 dígitos o caracteres de marcado.');
+  }
+  return result;
+}
+function supplierMessageBody(body) {
+  object(body, ['channel', 'message'], ['channel']);
+  if (!['whatsapp', 'email', 'record'].includes(body.channel)) fail(400, 'El canal debe ser whatsapp, email o record.');
+  return { channel: body.channel,
+    message: body.message === undefined ? '' : text(body.message, 'Mensaje', 1000, 1) };
+}
+function phoneDigits(value) {
+  return String(value || '').replace(/\D/g, '');
+}
+function supplierLinks(row, message, subject) {
+  const phone = phoneDigits(row.supplier_phone);
+  return {
+    whatsapp: phone ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}` : null,
+    email: row.supplier_email
+      ? `mailto:${encodeURIComponent(row.supplier_email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`
+      : null,
+  };
+}
+async function assertSupplier(conn, supplierId) {
+  if (supplierId && !await one(conn, 'SELECT id FROM suppliers WHERE id=?', [supplierId])) {
+    fail(400, 'El proveedor seleccionado no existe.');
+  }
 }
 function shelfBody(body) {
   object(body, ['name', 'sensorId', 'location', 'productId', 'capacity', 'minStock'], ['name', 'sensorId', 'location', 'productId', 'capacity', 'minStock']);
@@ -249,32 +294,36 @@ app.put('/api/settings', admins, async (req, res) => {
   res.json({ settings: updated });
 });
 app.get('/api/products', async (req, res) => {
-  res.json({ products: (await execute(db, 'SELECT * FROM products ORDER BY name COLLATE NOCASE')).rows.map(productJSON) });
+  res.json({ products: await getProducts() });
 });
 app.post('/api/products', editors, async (req, res) => {
   const body = productBody(req.body), id = randomUUID();
   const product = await writeTransaction(async conn => {
-    await execute(conn, 'INSERT INTO products (id,name,sku,category,unit_weight,description) VALUES (?,?,?,?,?,?)',
-      [id, body.name, body.sku, body.category, body.unitWeight, body.description]);
-    return productJSON(await one(conn, 'SELECT * FROM products WHERE id=?', [id]));
+    await assertSupplier(conn, body.supplierId);
+    await execute(conn, 'INSERT INTO products (id,name,sku,category,unit_weight,description,supplier_id) VALUES (?,?,?,?,?,?,?)',
+      [id, body.name, body.sku, body.category, body.unitWeight, body.description, body.supplierId ?? null]);
+    return productRow(conn, id);
   });
   inventoryChanged();
-  res.status(201).json({ product });
+  res.status(201).json({ product: productJSON(product) });
 });
 app.put('/api/products/:id', editors, async (req, res) => {
   const body = productBody(req.body);
   const product = await writeTransaction(async conn => {
-    const old = await one(conn, 'SELECT * FROM products WHERE id=?', [req.params.id]);
-    if (!old) fail(404, 'Producto no encontrado.');
+    const old = await productRow(conn, req.params.id);
+    await assertSupplier(conn, body.supplierId);
     if (Number(old.unit_weight) !== body.unitWeight && await one(conn, 'SELECT id FROM shelves WHERE product_id=? AND (quantity>0 OR anomaly=1)', [req.params.id])) {
       fail(409, 'No puedes cambiar el peso unitario mientras una repisa asignada tenga stock o una lectura desconocida.');
     }
     await execute(conn, 'UPDATE products SET name=?,sku=?,category=?,unit_weight=?,description=? WHERE id=?',
       [body.name, body.sku, body.category, body.unitWeight, body.description, req.params.id]);
-    return productJSON(await one(conn, 'SELECT * FROM products WHERE id=?', [req.params.id]));
+    if (body.supplierId !== undefined) {
+      await execute(conn, 'UPDATE products SET supplier_id=? WHERE id=?', [body.supplierId, req.params.id]);
+    }
+    return productRow(conn, req.params.id);
   });
   inventoryChanged();
-  res.json({ product });
+  res.json({ product: productJSON(product) });
 });
 app.delete('/api/products/:id', editors, async (req, res) => {
   await writeTransaction(async conn => {
@@ -284,6 +333,44 @@ app.delete('/api/products/:id', editors, async (req, res) => {
   });
   inventoryChanged();
   res.json({ ok: true });
+});
+app.get('/api/suppliers', async (req, res) => {
+  res.json({ suppliers: await getSuppliers() });
+});
+app.post('/api/suppliers', editors, async (req, res) => {
+  const body = supplierBody(req.body), id = randomUUID();
+  const supplier = await writeTransaction(async conn => {
+    await execute(conn, `INSERT INTO suppliers (id,name,contact_name,email,phone,notes,created_at)
+      VALUES (?,?,?,?,?,?,?)`,
+    [id, body.name, body.contactName, body.email, body.phone, body.notes, new Date().toISOString()]);
+    return supplierRow(conn, id);
+  });
+  broadcast('suppliers');
+  res.status(201).json({ supplier });
+});
+app.put('/api/suppliers/:id', editors, async (req, res) => {
+  const body = supplierBody(req.body);
+  const supplier = await writeTransaction(async conn => {
+    if (!await one(conn, 'SELECT id FROM suppliers WHERE id=?', [req.params.id])) fail(404, 'Proveedor no encontrado.');
+    await execute(conn, 'UPDATE suppliers SET name=?,contact_name=?,email=?,phone=?,notes=? WHERE id=?',
+      [body.name, body.contactName, body.email, body.phone, body.notes, req.params.id]);
+    return supplierRow(conn, req.params.id);
+  });
+  broadcast('suppliers');
+  res.json({ supplier });
+});
+app.delete('/api/suppliers/:id', editors, async (req, res) => {
+  await writeTransaction(async conn => {
+    if (!await one(conn, 'SELECT id FROM suppliers WHERE id=?', [req.params.id])) fail(404, 'Proveedor no encontrado.');
+    await execute(conn, 'UPDATE products SET supplier_id=NULL WHERE supplier_id=?', [req.params.id]);
+    await execute(conn, 'DELETE FROM suppliers WHERE id=?', [req.params.id]);
+  });
+  broadcast('suppliers');
+  inventoryChanged();
+  res.json({ ok: true });
+});
+app.get('/api/supplier-messages', async (req, res) => {
+  res.json({ messages: await getSupplierMessages() });
 });
 app.get('/api/shelves', async (req, res) => res.json({ shelves: await getShelves() }));
 app.post('/api/shelves', editors, async (req, res) => {
@@ -342,6 +429,49 @@ app.post('/api/shelves/:id/calibrate', editors, async (req, res) => {
   const shelf = await transformShelf(req.params.id, 'calibrate', req.body, req.user.id);
   inventoryChanged();
   res.json({ shelf });
+});
+app.post('/api/shelves/:id/supplier-message', editors, async (req, res) => {
+  const body = supplierMessageBody(req.body);
+  const shelf = await shelfRow(db, req.params.id);
+  if (!shelf.supplier_id) fail(409, 'Esta repisa no tiene un proveedor asignado.');
+  if (body.channel === 'whatsapp' && !phoneDigits(shelf.supplier_phone)) {
+    fail(400, 'El proveedor no tiene un teléfono registrado.');
+  }
+  if (body.channel === 'email' && !shelf.supplier_email) {
+    fail(400, 'El proveedor no tiene un correo registrado.');
+  }
+  const settings = await getSettings();
+  const greeting = shelf.supplier_contact_name || shelf.supplier_name;
+  const quantity = Number(shelf.quantity), minStock = Number(shelf.min_stock);
+  const summary = quantity === 0
+    ? `se agotó (0 unidades) y el mínimo es ${minStock}`
+    : `está en ${quantity} unidades, por debajo del mínimo de ${minStock}`;
+  const message = body.message || `Hola ${greeting}, te escribimos de ${settings.companyName}. `
+    + `El producto ${shelf.product_name} (SKU ${shelf.sku}) ${summary} en ${shelf.name}. `
+    + '¿Podrías confirmarnos disponibilidad y tiempo de reposición? Gracias.';
+  const subject = `Reposición de ${shelf.product_name}`;
+  const now = new Date().toISOString();
+  const created = await writeTransaction(async conn => {
+    const id = randomUUID();
+    await execute(conn, `INSERT INTO supplier_messages
+      (id,supplier_id,supplier_name,product_id,product_name,shelf_id,shelf_name,channel,message,created_at,created_by)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    [id, shelf.supplier_id, shelf.supplier_name, shelf.product_id, shelf.product_name,
+      shelf.id, shelf.name, body.channel, message, now, req.user.id]);
+    return supplierMessageJSON({
+      id, supplier_id: shelf.supplier_id, supplier_name: shelf.supplier_name,
+      product_id: shelf.product_id, product_name: shelf.product_name,
+      shelf_id: shelf.id, shelf_name: shelf.name, channel: body.channel, message,
+      created_at: now, created_by_name: req.user.name,
+    });
+  });
+  broadcast('messages');
+  res.status(201).json({
+    message: created,
+    links: supplierLinks(shelf, message, subject),
+    supplier: { id: shelf.supplier_id, name: shelf.supplier_name,
+      contactName: shelf.supplier_contact_name, email: shelf.supplier_email, phone: shelf.supplier_phone },
+  });
 });
 app.get('/api/movements', async (req, res) => res.json({ movements: await getMovements() }));
 app.get('/api/alerts', async (req, res) => res.json({ alerts: await getAlerts() }));
@@ -442,6 +572,11 @@ app.get('/api/events', (req, res) => {
 });
 app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta API no encontrada.' }));
 const dist = path.join(root, 'dist');
+const appDist = path.join(dist, 'app');
+if (existsSync(path.join(appDist, 'index.html'))) {
+  app.use('/app', express.static(appDist));
+  app.get('/app/{*path}', (req, res) => res.sendFile(path.join(appDist, 'index.html')));
+}
 if (existsSync(path.join(dist, 'index.html'))) {
   app.use(express.static(dist));
   app.get('/{*path}', (req, res) => res.sendFile(path.join(dist, 'index.html')));
