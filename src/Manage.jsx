@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { api, Badge, Brand, Button, date, Empty, exportCSV, Field, I, Modal, num, weight } from './ui.jsx';
 import { ShelfCard } from './Dashboard.jsx';
 
@@ -15,7 +15,7 @@ export function Settings({ settings, onSave, saving, health }) { const [form,set
 
 export function Team({ toast }) { const [users,setUsers] = useState([]); const [open,setOpen] = useState(false); const [saving,setSaving] = useState(false); const load = () => api('/users').then(d => setUsers(d.users)).catch(e => toast(e.message,'error')); useEffect(() => {load();},[]); const save = async e => {e.preventDefault();setSaving(true);const body = Object.fromEntries(new FormData(e.currentTarget));try {await api('/users',{ method:'POST',body });await load();setOpen(false);toast('Usuario creado correctamente.');}catch(e){toast(e.message,'error');}finally{setSaving(false);}};return <><PageHeading eyebrow="ACCESO Y SEGURIDAD" title="Tu equipo, conectado" description="Cada persona con los permisos que necesita."><Button icon="Plus" onClick={() => setOpen(true)}>Invitar usuario</Button></PageHeading><div className="role-grid">{[{ name:'Administrador',icon:'ShieldCheck',copy:'Gestiona toda la plataforma, la web corporativa y los usuarios.' },{ name:'Operador',icon:'SlidersHorizontal',copy:'Gestiona productos, repisas, calibración e inventario. Revisa alertas.' },{ name:'Observador',icon:'Eye',copy:'Consulta el monitor, el historial y las alertas sin modificar datos.' }].map(r => <div className="panel role-card" key={r.name}><span className="stat-icon green"><I name={r.icon} /></span><h3>{r.name}</h3><p>{r.copy}</p></div>)}</div><div className="panel table-wrap"><table><thead><tr><th>Usuario</th><th>Correo</th><th>Rol</th><th>Acceso</th></tr></thead><tbody>{users.map(u => <tr key={u.id}><td><div className="table-product"><span className="avatar">{u.name.split(' ').map(s => s[0]).join('').slice(0,2)}</span><strong>{u.name}</strong></div></td><td>{u.email}</td><td><span className="category-pill">{{ admin:'Administrador',operator:'Operador',viewer:'Observador' }[u.role]}</span></td><td><Badge status="ok">Habilitado</Badge></td></tr>)}</tbody></table></div>{open && <Modal title="Crear acceso de usuario" description="La persona podrá entrar con el correo y la contraseña indicados. No se envía una invitación por correo." onClose={() => setOpen(false)}><form onSubmit={save} className="modal-form"><Field label="Nombre completo"><input name="name" required maxLength={100} /></Field><Field label="Correo electrónico"><input name="email" type="email" required /></Field><Field label="Contraseña" hint="Mínimo 12 caracteres. Compártela por un canal seguro."><input name="password" type="password" required minLength={12} autoComplete="new-password" /></Field><Field label="Rol"><select name="role"><option value="viewer">Observador</option><option value="operator">Operador</option><option value="admin">Administrador</option></select></Field><div className="modal-actions"><Button variant="secondary" type="button" onClick={() => setOpen(false)}>Cancelar</Button><Button type="submit" icon="Plus" disabled={saving}>{saving ? 'Creando…' : 'Crear usuario'}</Button></div></form></Modal>}</>; }
 
-export function ShelfModal({ shelf: s, products, onClose, refresh, toast, canEdit, demoMode, onSimulator }) {
+export function ShelfModal({ shelf: s, products, onClose, refresh, toast, canEdit }) {
   const [editing, setEditing] = useState(!s.id);
   const [calibrating, setCalibrating] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -133,7 +133,6 @@ export function ShelfModal({ shelf: s, products, onClose, refresh, toast, canEdi
                 <Button icon="Pencil" variant="secondary" onClick={() => setEditing(true)}>Editar repisa</Button>
                 <Button icon="Scale" variant="secondary" onClick={() => setConfirm('tare')}>Tarar a cero</Button>
                 <Button icon="SlidersHorizontal" variant="secondary" onClick={() => setCalibrating(!calibrating)}>Calibrar</Button>
-                {demoMode && <Button icon="Radio" variant="soft" onClick={() => { onClose(); onSimulator(s); }}>Simular lectura</Button>}
               </div>
               {calibrating && (
                 <form className="calibration-form" onSubmit={calibrate}>
@@ -176,6 +175,103 @@ export function ShelfModal({ shelf: s, products, onClose, refresh, toast, canEdi
       )}
     </Modal>
   );
+}
+
+export function SensorStatusModal({ shelves: initialShelves, demoMode, onClose }) {
+  const [shelves, setShelves] = useState(initialShelves);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [updatedAt, setUpdatedAt] = useState(null);
+  const load = useCallback(async (showSpinner = true) => {
+    if (showSpinner) setRefreshing(true);
+    try {
+      const result = await api('/shelves');
+      if (!Array.isArray(result.shelves)) throw new Error('La respuesta del servidor no contiene las repisas.');
+      setShelves(result.shelves);
+      setUpdatedAt(new Date());
+      setError('');
+    } catch (e) {
+      setError(e.message || 'No se pudo consultar el estado de los sensores.');
+    } finally {
+      if (showSpinner) setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    const interval = window.setInterval(() => load(false), 10000);
+    return () => window.clearInterval(interval);
+  }, [load]);
+
+  const onlineCount = shelves.filter(s => s.online).length;
+  return (
+    <Modal
+      title="Estado de los ESP32"
+      description="El servidor considera activo un sensor si recibió una lectura válida durante los últimos cinco minutos."
+      onClose={onClose}
+    >
+      <div className="sensor-monitor-summary">
+        <strong>{onlineCount} de {shelves.length} con lecturas recientes</strong>
+        <Button icon="RefreshCw" variant="secondary" onClick={() => load()} disabled={refreshing}>
+          {refreshing ? 'Actualizando…' : 'Actualizar'}
+        </Button>
+      </div>
+      {demoMode && (
+        <div className="info-note compact" role="note">
+          <I name="Radio" size={17} />
+          <p>Modo demostración: estos estados son simulados y no confirman conexión con un ESP32 físico.</p>
+        </div>
+      )}
+      {error && <div className="sensor-monitor-error" role="alert"><I name="AlertTriangle" size={17} />{error}</div>}
+      {shelves.length ? (
+        <div className="sensor-monitor-list">
+          {shelves.map(s => (
+            <article className={`sensor-monitor-card ${s.online ? 'online' : 'offline'}`} key={s.id}>
+              <div className="sensor-monitor-heading">
+                <div>
+                  <strong>{s.name || s.productName || 'Repisa sin nombre'}</strong>
+                  <small>{s.productName || 'Sin producto asignado'}</small>
+                </div>
+                <span className={`sensor-monitor-badge ${s.online ? 'online' : 'offline'}`}>
+                  <i />{demoMode ? (s.online ? 'Lectura reciente' : 'Sin lectura reciente') : (s.online ? 'Conectado' : 'Sin señal')}
+                </span>
+              </div>
+              <div className="sensor-monitor-details">
+                <span><b>Sensor:</b> {s.sensorId || 'No configurado'}</span>
+                <span><b>Última lectura:</b> {readingAge(s.lastReading)}</span>
+                <span><b>Stock:</b> {num(s.quantity)} unidades</span>
+              </div>
+              {!s.online && (
+                <p className="sensor-monitor-hint">
+                  {s.lastReading
+                    ? 'No llegan lecturas nuevas. Revisa alimentación, Wi-Fi y los errores HTTP en el Monitor Serie.'
+                    : 'Nunca se recibió una lectura. Revisa SENSOR_ID, URL, clave de API y calibración del firmware.'}
+                </p>
+              )}
+            </article>
+          ))}
+        </div>
+      ) : (
+        <Empty title="No hay sensores configurados" description="Crea una repisa y asígnale el SENSOR_ID que usará el firmware del ESP32." icon="Wifi" />
+      )}
+      <p className="sensor-monitor-updated">
+        {updatedAt ? `Consulta actualizada a las ${updatedAt.toLocaleTimeString('es-PE')}` : 'Consultando el servidor…'}
+      </p>
+    </Modal>
+  );
+}
+
+function readingAge(value) {
+  if (!value) return 'Nunca recibida';
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return 'Fecha no disponible';
+  const seconds = Math.floor(Math.max(0, Date.now() - timestamp) / 1000);
+  let age;
+  if (seconds < 60) age = `hace ${seconds} s`;
+  else if (seconds < 3600) age = `hace ${Math.floor(seconds / 60)} min`;
+  else if (seconds < 86400) age = `hace ${Math.floor(seconds / 3600)} h`;
+  else age = `hace ${Math.floor(seconds / 86400)} días`;
+  return `${age} · ${new Date(timestamp).toLocaleString('es-PE')}`;
 }
 
 export function ProductModal({ product, onClose, refresh, toast }) {

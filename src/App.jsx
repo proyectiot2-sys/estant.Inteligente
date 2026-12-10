@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, Brand, Button, Empty, Field, I } from './ui.jsx';
 import Dashboard from './Dashboard.jsx';
 import {
-  Alerts, Company, Inventory, Movements, ProductModal, Settings, ShelfModal, Simulator, Team,
+  Alerts, Company, Inventory, Movements, ProductModal, SensorStatusModal, Settings, ShelfModal, Team,
 } from './Manage.jsx';
 
 const ROLE_LABELS = { admin: 'Administrador', operator: 'Operador', viewer: 'Observador' };
@@ -42,7 +42,7 @@ export default function App() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [selectedShelf, setSelectedShelf] = useState(undefined);
   const [editingProduct, setEditingProduct] = useState(undefined);
-  const [simulatorShelf, setSimulatorShelf] = useState(undefined);
+  const [sensorStatusOpen, setSensorStatusOpen] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [toasts, setToasts] = useState([]);
 
@@ -245,11 +245,9 @@ export default function App() {
                 <span>{health?.database === 'turso' ? 'Turso DB conectada' : 'SQLite local activo'}</span>
               </div>
               <div className="topbar-actions">
-                {settings.demoMode && canEdit && (
-                  <Button variant="soft" icon="Radio" onClick={() => setSimulatorShelf(dashboard.shelves?.[0] || null)}>
-                    Simulador
-                  </Button>
-                )}
+                <Button variant="soft" icon="Wifi" onClick={() => setSensorStatusOpen(true)}>
+                  Estado ESP32
+                </Button>
                 <button className="icon-btn alert-bell" onClick={() => navigate('/admin/alertas')} aria-label="Ver alertas">
                   <I name="Bell" size={18} />
                   {unreadAlerts > 0 && <span>{unreadAlerts}</span>}
@@ -264,8 +262,7 @@ export default function App() {
                   settings={settings}
                   navigate={navigate}
                   onShelf={setSelectedShelf}
-                  onSimulator={() => setSimulatorShelf(dashboard.shelves?.[0] || null)}
-                  canEdit={canEdit}
+                  onSensorStatus={() => setSensorStatusOpen(true)}
                 />
               )}
               {path === '/admin/inventario' && (
@@ -318,8 +315,6 @@ export default function App() {
           refresh={refreshAll}
           toast={toast}
           canEdit={canEdit}
-          demoMode={settings.demoMode}
-          onSimulator={s => setSimulatorShelf(s)}
         />
       )}
       {editingProduct !== undefined && (
@@ -330,15 +325,11 @@ export default function App() {
           toast={toast}
         />
       )}
-      {simulatorShelf !== undefined && (
-        <Simulator
+      {sensorStatusOpen && (
+        <SensorStatusModal
           shelves={dashboard.shelves || []}
-          initial={simulatorShelf}
-          onClose={() => setSimulatorShelf(undefined)}
-          refresh={refreshAll}
-          toast={toast}
           demoMode={settings.demoMode}
-          canEdit={canEdit}
+          onClose={() => setSensorStatusOpen(false)}
         />
       )}
 

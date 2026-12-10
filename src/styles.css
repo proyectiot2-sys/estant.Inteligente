@@ -396,6 +396,26 @@ a { color: inherit; text-decoration: none; }
 .sensor-live, .sensor-off { display: inline-flex; align-items: center; gap: 6px; }
 .sensor-live i { width: 7px; height: 7px; border-radius: 50%; background: #16a34a; }
 .sensor-off i { width: 7px; height: 7px; border-radius: 50%; background: #9ca3af; }
+.sensor-monitor-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.sensor-monitor-summary strong { font-size: 0.9rem; }
+.sensor-monitor-list { display: flex; flex-direction: column; gap: 10px; max-height: min(52vh, 480px); overflow-y: auto; }
+.sensor-monitor-card { padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.sensor-monitor-card.online { border-color: #b6dfcf; }
+.sensor-monitor-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.sensor-monitor-heading > div { min-width: 0; }
+.sensor-monitor-heading strong, .sensor-monitor-heading small { display: block; }
+.sensor-monitor-heading strong { font-size: 0.92rem; }
+.sensor-monitor-heading small { margin-top: 3px; color: var(--muted); font-size: 0.8rem; }
+.sensor-monitor-badge { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 5px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 650; }
+.sensor-monitor-badge i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.sensor-monitor-badge.online { color: #08734f; background: #e7f6ef; }
+.sensor-monitor-badge.offline { color: #6b7280; background: #f0f2f3; }
+.sensor-monitor-details { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; font-size: 0.79rem; color: var(--muted); }
+.sensor-monitor-details span { min-width: 0; overflow-wrap: anywhere; }
+.sensor-monitor-details b { color: var(--ink); }
+.sensor-monitor-hint { margin: 10px 0 0; padding-top: 9px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.8rem; }
+.sensor-monitor-error { display: flex; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: 10px; color: #991b1b; background: #fff1f1; font-size: 0.84rem; }
+.sensor-monitor-updated { margin: 12px 0 0; color: var(--muted); font-size: 0.76rem; text-align: right; }
 
 .bottom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
 .mini-movements, .mini-alerts { display: flex; flex-direction: column; gap: 10px; }
@@ -634,6 +654,8 @@ td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: middle
   .table-wrap { -webkit-overflow-scrolling: touch; }
   .modal-backdrop { padding: 12px; }
   .modal { max-height: calc(100dvh - 24px); overflow-y: auto; padding: 18px; }
+  .sensor-monitor-details { grid-template-columns: 1fr; gap: 5px; }
+  .sensor-monitor-heading { flex-direction: column; }
   .toast-stack { right: 12px; bottom: 12px; left: 12px; width: auto; max-width: none; }
   .toast { min-width: 0; }
   .panel { padding: 16px; }
