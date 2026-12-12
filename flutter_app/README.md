@@ -142,6 +142,9 @@ adb install -r flutter_app/build/app/outputs/flutter-apk/app-release.apk
 - Java/Kotlin 17 con desugaring para las APIs modernas de notificaciones.
 - Icono adaptativo (Android 8+) y `roundIcon` para lanzadores que lo usan.
 - Respaldos desactivados: la cookie de sesión no se copia a otro dispositivo.
+- AGP 9.1.1 y Kotlin 2.4.20: es la combinación soportada por Android Studio
+  Panda 3. Los plugins Flutter compilan en su propio directorio y solo la app
+  usa `flutter_app/build`, evitando el error "different roots" en Windows.
 - `gradle.properties` usa 4 GB para Gradle, adecuado para equipos de 14 GB con
   Android Studio y emulador abiertos.
 - En Windows se desactiva la caché incremental de Kotlin
@@ -168,7 +171,7 @@ lib/
   core/                     Configuración, tema y formatos
   models/                   Modelos de la API
   services/                 HTTP, sesión, notificaciones y WorkManager
-  screens/                  Login, inicio, stock, proveedores y actividad
+  screens/                  Login, inicio, stock, proveedores, actividad e IA
   widgets/                  Tarjetas, formularios y aviso al proveedor
 android/                    Proyecto Android (Gradle, manifiesto, iconos)
 ```
