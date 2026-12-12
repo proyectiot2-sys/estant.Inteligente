@@ -169,6 +169,10 @@ class ShelfCard extends StatelessWidget {
             runSpacing: 7,
             children: [
               _Tag(icon: Icons.scale_outlined, label: weightLabel(shelf.weight)),
+              _Tag(
+                icon: Icons.inventory_2_outlined,
+                label: '${weightLabel(shelf.unitWeight)} por unidad',
+              ),
               _Tag(label: 'SKU ${shelf.sku}'),
               if (!shelf.online)
                 const _Tag(

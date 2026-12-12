@@ -8,6 +8,12 @@ class AppConfig {
     defaultValue: 'https://estant-inteligente.vercel.app',
   );
 
+  /// Clave opcional de Groq para el respaldo directo desde la app.
+  /// Se inyecta solo al compilar (nunca se guarda en el repositorio):
+  /// --dart-define=GROQ_API_KEY=gsk_...
+  /// Lo normal es que la IA pase por el backend, que guarda la clave segura.
+  static const String groqApiKey = String.fromEnvironment('GROQ_API_KEY');
+
   static String normalizeBaseUrl(String value) {
     var url = value.trim();
     if (url.isEmpty) return defaultBaseUrl;

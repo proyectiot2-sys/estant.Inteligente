@@ -5,6 +5,7 @@ import '../app_state.dart';
 import '../core/app_theme.dart';
 import '../widgets/brand_mark.dart';
 import 'activity_screen.dart';
+import 'ai_assistant_screen.dart';
 import 'home_screen.dart';
 import 'stock_screen.dart';
 import 'suppliers_screen.dart';
@@ -255,7 +256,8 @@ class _ShellScreenState extends State<ShellScreen> {
                   ),
                   StockScreen(onOpenSuppliers: () => _go(2)),
                   const SuppliersScreen(),
-                  const ActivityScreen(),
+                  const ActivityScreen(),     // Posición 3 -> Actividad (Original)
+                  const AIAssistantScreen(),   // Posición 4 -> IA (Nueva)
                 ],
               ),
             ),
@@ -297,6 +299,11 @@ class _ShellScreenState extends State<ShellScreen> {
               count: state.unreadAlerts,
             ),
             label: 'Actividad',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.auto_awesome_outlined),
+            selectedIcon: Icon(Icons.auto_awesome_rounded),
+            label: 'IA',
           ),
         ],
       ),

@@ -238,6 +238,8 @@ app.get('/api/auth/me', async (req, res) => {
 });
 const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false,
   handler: (req, res) => res.status(429).json({ error: 'Demasiados intentos de inicio de sesión. Intenta más tarde.' }) });
+const aiLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 40, standardHeaders: 'draft-8', legacyHeaders: false,
+  handler: (req, res) => res.status(429).json({ error: 'Demasiadas consultas a la IA. Espera unos minutos.' }) });
 let dummyPasswordHash;
 app.post('/api/auth/login', loginLimit, async (req, res) => {
   object(req.body, ['email', 'password'], ['email', 'password']);
@@ -487,6 +489,64 @@ app.post('/api/alerts/read-all', editors, async (req, res) => {
   await writeTransaction(conn => execute(conn, 'UPDATE alerts SET is_read=1'));
   broadcast('alerts');
   res.json({ ok: true });
+});
+app.post('/api/ai/chat', aiLimit, async (req, res) => {
+  object(req.body, ['question', 'context'], ['question']);
+  const question = text(req.body.question, 'Pregunta', 2000);
+  const context = req.body.context == null ? '' : text(req.body.context, 'Contexto', 12000, 0);
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: 'La IA no está configurada en el servidor.' });
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
+  let upstream;
+  try {
+    upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
+        temperature: 0.2,
+        max_tokens: 900,
+        messages: [
+          { role: 'system', content: `Eres Stockia IA, el asistente experto en inventarios de la app Stockia.
+DATOS REALES DE LA APP:
+${context || 'Sin datos disponibles en este momento.'}
+
+INSTRUCCIONES:
+- Responde siempre en español, de forma breve, directa y útil.
+- Usa únicamente los datos anteriores; si no alcanzan, dilo con claridad.
+- Si preguntan cuántas veces se habló con un proveedor, cuenta los mensajes del historial.
+- Si piden un reporte, resume stock bajo, alertas recientes y acciones sugeridas.` },
+          { role: 'user', content: question },
+        ],
+      }),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error.name === 'AbortError') fail(504, 'La IA tardó demasiado en responder. Intenta de nuevo.');
+    fail(502, 'No se pudo conectar con el servicio de IA.');
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  const data = await upstream.json().catch(() => ({}));
+  if (!upstream.ok) {
+    if (upstream.status === 404) {
+      console.error('IA: el modelo configurado no existe:', process.env.GROQ_MODEL || 'openai/gpt-oss-120b');
+      fail(503, 'El modelo de IA no está disponible. Contacta al administrador.');
+    }
+    if (upstream.status === 401 || upstream.status === 403) {
+      console.error('IA: credenciales de Groq rechazadas.');
+      fail(503, 'La IA no está disponible en este momento.');
+    }
+    if (upstream.status === 429) fail(429, 'La IA está recibiendo muchas consultas. Intenta en unos segundos.');
+    console.error('IA: error de Groq', upstream.status, data?.error?.code || '');
+    fail(502, 'La IA no pudo procesar la consulta.');
+  }
+  const answer = data?.choices?.[0]?.message?.content;
+  if (typeof answer !== 'string' || !answer.trim()) fail(502, 'La IA devolvió una respuesta vacía.');
+  res.json({ answer: answer.trim() });
 });
 app.get('/api/users', admins, async (req, res) => {
   res.json({ users: (await execute(db, 'SELECT id,name,email,role FROM users ORDER BY name COLLATE NOCASE')).rows.map(publicUser) });

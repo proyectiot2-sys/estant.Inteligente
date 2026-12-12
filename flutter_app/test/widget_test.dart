@@ -20,7 +20,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Stockia'), findsOneWidget);
+    expect(find.text('Stockia.', findRichText: true), findsOneWidget);
     expect(find.text('Stock bajo'), findsOneWidget);
   });
 }

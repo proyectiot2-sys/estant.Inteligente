@@ -8,6 +8,7 @@ Inventario en tiempo real con sensores de peso, alertas de stock, proveedores y 
 |---|---|
 | `src/` | Web corporativa + panel administrativo (React + Vite). |
 | `app/` | **App React de alertas de stock** (PWA mobile-first) en `/app`. |
+| `flutter_app/` | **App Android en Flutter** con notificaciones locales y WorkManager. |
 | `server/` | API Express 5 + SQLite/Turso. |
 | `arduino/` | Sketch real ESP32 + HX711 y guía de instalación. |
 | `tests/` | Pruebas de API con `node:test`. |
@@ -80,6 +81,25 @@ Resumen:
 - Envío cada 20 segundos o cuando el peso cambia al menos 20 gramos.
 - HTTPS; para producción estricta desactiva `ALLOW_INSECURE_TLS` y carga el certificado raíz.
 
+## App Android (Flutter)
+
+La app nativa está en [`flutter_app/`](flutter_app/README.md). Comparte la misma API y sesión que la web, y añade notificaciones locales cuando una repisa baja del mínimo o se agota, incluso con la app cerrada (WorkManager cada ~15 minutos).
+
+Para abrirla en Android Studio instala el plugin **Flutter** (Marketplace), configura el SDK de Flutter y abre la carpeta `flutter_app/` (no `flutter_app/android/`). La guía detallada está en [`flutter_app/README.md`](flutter_app/README.md).
+
+```bash
+cd flutter_app
+flutter pub get
+flutter run
+flutter build apk --release
+```
+
+El APK queda en `flutter_app/build/app/outputs/flutter-apk/app-release.apk`. Para probar contra el servidor local desde el emulador (solo builds debug/profile):
+
+```bash
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3001
+```
+
 ## Pruebas
 
 ```bash
@@ -96,10 +116,14 @@ Las pruebas usan una base SQLite temporal y `DEMO_MODE=true` explícito para pod
    - `TURSO_DATABASE_URL` (obligatoria)
    - `TURSO_AUTH_TOKEN` (obligatoria)
    - `SENSOR_API_KEY` (obligatoria para los ESP32)
+   - `GROQ_API_KEY` (asistente de IA; solo en el servidor)
+   - `GROQ_MODEL` (opcional, por defecto `openai/gpt-oss-120b`)
    - `INITIAL_ADMIN_EMAIL` e `INITIAL_ADMIN_PASSWORD` solo con la base vacía
 4. Despliega. La web queda en `/` y la app en `/app/`.
 
 No subas `.env`: contiene credenciales reales.
+
+Producción actual: [estant-inteligente.vercel.app](https://estant-inteligente.vercel.app). La app React está en [`/app/`](https://estant-inteligente.vercel.app/app/).
 
 ## Notas de producción
 

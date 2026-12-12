@@ -17,7 +17,7 @@ class NotificationService {
 
   Future<void> initialize() async {
     if (_initialized) return;
-    const android = AndroidInitializationSettings('@drawable/ic_stat_stockia');
+    const android = AndroidInitializationSettings('ic_stat_stockia');
     const settings = InitializationSettings(android: android);
     await _plugin.initialize(settings);
     _initialized = true;
@@ -51,10 +51,13 @@ class NotificationService {
         'Alertas de stock',
         channelDescription:
             'Avisos cuando un producto baja del mínimo o se agota.',
-        icon: '@drawable/ic_stat_stockia',
-        importance: Importance.high,
-        priority: Priority.high,
+        icon: 'ic_stat_stockia',
+        importance: Importance.max,
+        priority: Priority.max,
         playSound: true,
+        // Configuramos para usar un sonido personalizado llamado 'whatsapp_tone'
+        // El usuario debe colocar el archivo whatsapp_tone.mp3 en android/app/src/main/res/raw/
+        sound: RawResourceAndroidNotificationSound('whatsapp_tone'),
         enableVibration: true,
         category: AndroidNotificationCategory.message,
       ),

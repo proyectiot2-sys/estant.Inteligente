@@ -1,3 +1,11 @@
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+  errors:
+    # Flutter 3.50 marca package:flutter/material.dart como obsoleto en favor
+    # de material_ui; el proyecto sigue usando Material del SDK.
+    deprecated_member_use: ignore
 include: package:flutter_lints/flutter.yaml
 
 linter:

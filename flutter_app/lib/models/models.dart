@@ -229,9 +229,9 @@ class SupplierMessage {
     required this.shelfName,
     required this.channel,
     required this.message,
-    this.supplierId,
-    this.productId,
-    this.shelfId,
+    this.supplierId = '',
+    this.productId = '',
+    this.shelfId = '',
     this.createdAt,
     this.createdByName = '',
   });

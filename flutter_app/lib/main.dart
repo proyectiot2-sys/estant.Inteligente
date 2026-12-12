@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 
 import 'app_state.dart';
 import 'core/app_theme.dart';
-import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/shell_screen.dart';
 import 'services/notification_service.dart';

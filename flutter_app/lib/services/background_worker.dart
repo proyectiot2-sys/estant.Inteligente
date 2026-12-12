@@ -13,6 +13,8 @@ import 'notification_service.dart';
 const String stockCheckTask = 'stockiaStockCheck';
 const String stockCheckUnique = 'stockia-stock-check';
 
+bool _workerInitialized = false;
+
 @pragma('vm:entry-point')
 void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
@@ -43,6 +45,12 @@ void callbackDispatcher() {
       await NotificationService.instance.checkAndNotify(shelves, prefs);
       api.dispose();
       return true;
+    } on ApiException catch (err) {
+      if (err.status == 401) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(AuthStore.cookieKey);
+      }
+      return true;
     } catch (_) {
       // WorkManager volverá a intentarlo en el siguiente intervalo.
       return true;
@@ -51,7 +59,10 @@ void callbackDispatcher() {
 }
 
 Future<void> scheduleStockChecks() async {
-  await Workmanager().initialize(callbackDispatcher);
+  if (!_workerInitialized) {
+    await Workmanager().initialize(callbackDispatcher);
+    _workerInitialized = true;
+  }
   await Workmanager().registerPeriodicTask(
     stockCheckUnique,
     stockCheckTask,

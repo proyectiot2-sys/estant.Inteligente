@@ -32,6 +32,7 @@ class AppState extends ChangeNotifier {
 
   bool get isLoggedIn => user != null;
   bool get canEdit => user?.canEdit ?? false;
+  ApiClient? get apiClient => _api;
   int get attentionCount => shelves.where((shelf) => shelf.status != 'ok').length;
   int get emptyCount => shelves.where((shelf) => shelf.status == 'empty').length;
   int get withoutSupplier => shelves
