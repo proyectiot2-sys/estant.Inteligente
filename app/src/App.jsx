@@ -2,12 +2,13 @@ import React, {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import {
-  BellRing, Boxes, History, LayoutDashboard, LogOut, Truck, Wifi, WifiOff,
+  BellRing, Boxes, History, LayoutDashboard, LogOut, Sparkles, Truck, Wifi, WifiOff,
 } from 'lucide-react';
 import { api } from './api.js';
 import { Brand, ErrorState, IconButton, LoadingScreen, ToastStack } from './components/ui.jsx';
 import ProviderPrompt from './components/ProviderPrompt.jsx';
 import ActivityView from './views/ActivityView.jsx';
+import AIView from './views/AIView.jsx';
 import HomeView from './views/HomeView.jsx';
 import LoginView from './views/LoginView.jsx';
 import ProvidersView from './views/ProvidersView.jsx';
@@ -19,6 +20,7 @@ const NAV = [
   { id: 'stock', label: 'Stock', icon: Boxes },
   { id: 'proveedores', label: 'Proveedores', icon: Truck },
   { id: 'actividad', label: 'Actividad', icon: History },
+  { id: 'ia', label: 'IA', icon: Sparkles },
 ];
 
 const INITIAL_SETTINGS = { companyName: 'Stockia', primaryColor: '#0d6b56', demoMode: false };
@@ -309,6 +311,15 @@ export default function App() {
                 messages={messages}
                 onRefresh={() => refresh({ silent: true })}
                 notify={notify}
+              />
+            )}
+            {tab === 'ia' && (
+              <AIView
+                shelves={shelves}
+                products={products}
+                alerts={alerts}
+                messages={messages}
+                settings={settings}
               />
             )}
           </>

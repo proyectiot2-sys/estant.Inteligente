@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, Brand, Button, Empty, Field, I } from './ui.jsx';
 import Dashboard from './Dashboard.jsx';
+import AI from './AI.jsx';
 import {
   Alerts, Company, Inventory, Movements, ProductModal, SensorStatusModal, Settings, ShelfModal, Team,
 } from './Manage.jsx';
@@ -39,6 +40,7 @@ export default function App() {
   const [products, setProducts] = useState([]);
   const [movements, setMovements] = useState([]);
   const [alerts, setAlerts] = useState([]);
+  const [messages, setMessages] = useState([]);
   const [savingSettings, setSavingSettings] = useState(false);
   const [selectedShelf, setSelectedShelf] = useState(undefined);
   const [editingProduct, setEditingProduct] = useState(undefined);
@@ -85,11 +87,12 @@ export default function App() {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [dash, prods, movs, alts, sets, hlth] = await Promise.all([
+      const [dash, prods, movs, alts, msgs, sets, hlth] = await Promise.all([
         api('/dashboard'),
         api('/products'),
         api('/movements'),
         api('/alerts'),
+        api('/supplier-messages'),
         api('/settings'),
         api('/health'),
       ]);
@@ -97,6 +100,7 @@ export default function App() {
       setProducts(prods.products || []);
       setMovements(movs.movements || []);
       setAlerts(alts.alerts || []);
+      setMessages(msgs.messages || []);
       if (sets.settings) setSettings(sets.settings);
       setHealth(hlth);
     } catch (err) {
@@ -201,6 +205,7 @@ export default function App() {
               <NavItem active={path === '/admin/inventario'} icon="Boxes" label="Inventario" onClick={() => navigate('/admin/inventario')} />
               <NavItem active={path === '/admin/movimientos'} icon="Activity" label="Movimientos" onClick={() => navigate('/admin/movimientos')} />
               <NavItem active={path === '/admin/alertas'} icon="Bell" label="Alertas" badge={unreadAlerts} onClick={() => navigate('/admin/alertas')} />
+              <NavItem active={path === '/admin/ia'} icon="Sparkles" label="Asistente IA" onClick={() => navigate('/admin/ia')} />
               {isAdmin && (
                 <>
                   <div className="nav-divider">Administración</div>
@@ -278,6 +283,16 @@ export default function App() {
               {path === '/admin/movimientos' && <Movements movements={movements} />}
               {path === '/admin/alertas' && (
                 <Alerts alerts={alerts} refresh={refreshAll} toast={toast} canEdit={canEdit} />
+              )}
+              {path === '/admin/ia' && (
+                <AI
+                  shelves={dashboard.shelves || []}
+                  products={products}
+                  alerts={alerts}
+                  messages={messages}
+                  settings={settings}
+                  toast={toast}
+                />
               )}
               {path === '/admin/empresa' && (
                 isAdmin ? (

@@ -100,6 +100,19 @@ El APK queda en `flutter_app/build/app/outputs/flutter-apk/app-release.apk`. Par
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3001
 ```
 
+## Asistente de IA
+
+El panel web (`/admin/ia`), la app web (`/app`, pestaña **IA**) y la app Android
+incluyen **Stockia IA**. Responde en español usando el inventario real: repisas,
+alertas, productos e historial de mensajes a proveedores. La consulta pasa por
+`POST /api/ai/chat`, que guarda la clave de Groq solo en el servidor
+(`GROQ_API_KEY`). El modelo se cambia con `GROQ_MODEL` (por defecto
+`openai/gpt-oss-120b`).
+
+Para activarla en producción, agrega `GROQ_API_KEY` en Vercel
+(**Settings → Environment Variables**) y vuelve a desplegar. Nunca subas `.env`
+ni la clave al repositorio.
+
 ## Pruebas
 
 ```bash
